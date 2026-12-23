@@ -1,0 +1,7 @@
+node_modules/
+competitors/node_modules/
+competitors/dist/
+results/
+.cache/
+*.log
+.DS_Store

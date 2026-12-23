@@ -1,0 +1,33 @@
+{
+  "name": "lyra-ui-competitor-benchmarks",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Isolated apples-to-apples head-to-head competitor benchmark suite (bundle size + CDP browser runtime) for @aceshooting/lyra-ui",
+  "scripts": {
+    "bench:bundles": "node ./bench-bundles.mjs",
+    "bench:runtime": "node ./bench-runtime.mjs",
+    "bench:all": "node ./run-all.mjs"
+  },
+  "dependencies": {
+    "@awesome.me/webawesome": "3.16.0",
+    "@fluentui/tokens": "^1.0.0-alpha.25",
+    "@fluentui/web-components": "3.3.0",
+    "@lit-labs/virtualizer": "2.1.1",
+    "@material/web": "2.5.0",
+    "@revolist/revogrid": "4.35.0",
+    "@shoelace-style/shoelace": "2.20.1",
+    "@stencil/core": "^4.43.5",
+    "@tanstack/table-core": "9.3.6",
+    "@tanstack/virtual-core": "3.22.2",
+    "ag-grid-community": "37.0.0",
+    "chart.js": "4.6.3",
+    "cytoscape": "3.35.1",
+    "echarts": "6.1.0",
+    "esbuild": "^0.25.0",
+    "graphology": "0.26.0",
+    "lit": "^3.3.3",
+    "sigma": "4.1.4",
+    "uplot": "1.6.32"
+  }
+}

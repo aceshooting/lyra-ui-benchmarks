@@ -1,0 +1,17 @@
+{
+  "name": "lyra-ui-benchmarks",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Reproducible head-to-head competitor benchmark, bundle audit, and extreme stress suite for @aceshooting/lyra-ui",
+  "scripts": {
+    "dev": "node ./server.mjs",
+    "profile": "node ./profile.mjs",
+    "ecosystem": "node ./ecosystem-profile.mjs",
+    "bundles": "node ./bundle-audit.mjs",
+    "bench:extreme": "node ./extreme-stress.mjs",
+    "bench:competitors": "node ./competitors/run-all.mjs",
+    "bench:bundles": "node ./competitors/bench-bundles.mjs",
+    "bench:runtime": "node ./competitors/bench-runtime.mjs"
+  }
+}

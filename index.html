@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lyra UI Browser Profiler &amp; All-Components Harness</title>
+    <link rel="stylesheet" href="/node_modules_lyra/theme.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        font-family: var(--lr-font-sans, system-ui, sans-serif);
+        background: var(--lr-color-surface-default, #fff);
+        color: var(--lr-color-text-normal, #111);
+      }
+      #toolbar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+      }
+      #stage {
+        min-height: 400px;
+        border: 1px solid #ddd;
+        padding: 12px;
+      }
+      .kitchen-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 12px;
+      }
+      .kitchen-card {
+        border: 1px solid #e5e7eb;
+        border-radius: 6px;
+        padding: 8px;
+        overflow: hidden;
+        max-height: 220px;
+      }
+      .kitchen-card h4 {
+        margin: 0 0 6px;
+        font: 600 12px/1.2 monospace;
+        color: #4b5563;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="toolbar">
+      <strong>Lyra UI Profiler</strong>
+      <button id="btn-bench" type="button">Run Benchmarks</button>
+      <button id="btn-all" type="button">Mount All Components</button>
+      <span id="status">Ready</span>
+    </div>
+    <div id="stage"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
