@@ -414,7 +414,70 @@ async function runOneScenario(browser, baseUrl, meta, timeoutMs) {
   }
 }
 
-export async function runRuntimeBenchmarks({ categoryFilter = 'all', timeoutMs = 120000 } = {}) {
+const median = values => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return round(sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2, 3);
+};
+
+const SPREAD_FIELDS = ['importMs', 'mountMs', 'stressMs', 'taskDurationMs', 'scriptDurationMs', 'peakInstanceMb'];
+
+/** Median of every numeric field over all runs, plus the min and max of the headline fields. */
+function summarizeRuns(samples) {
+  const failed = samples.find(sample => sample.fatalError);
+  if (failed) return { ...failed, runs: samples.length };
+  const [first] = samples;
+  const summary = { ...first, runs: samples.length, errors: samples.flatMap(sample => sample.errors) };
+  for (const [key, value] of Object.entries(first)) {
+    if (typeof value === 'number') summary[key] = median(samples.map(sample => sample[key]));
+  }
+  if (first.frames) {
+    summary.frames = Object.fromEntries(Object.entries(first.frames).map(([key, value]) =>
+      [key, typeof value === 'number' ? median(samples.map(sample => sample.frames[key])) : value]));
+  }
+  summary.spread = Object.fromEntries(SPREAD_FIELDS.map(key => {
+    const values = samples.map(sample => sample[key]);
+    return [key, [Math.min(...values), Math.max(...values)]];
+  }));
+  return summary;
+}
+
+/** Seeded Fisher-Yates, so no library always runs first or last and a run order can be repeated. */
+function shuffled(items, seed) {
+  const out = [...items];
+  let state = seed >>> 0;
+  for (let i = out.length - 1; i > 0; i--) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const j = Math.floor((state / 2 ** 32) * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** `software` rasterizes on the CPU and works everywhere; `gpu` needs a host GPU. */
+const GRAPHICS = {
+  software: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
+  gpu: { channel: 'chromium', args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'] },
+};
+
+async function readRenderer(browser) {
+  const page = await browser.newPage();
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'unavailable';
+  });
+  await page.close();
+  return renderer;
+}
+
+export async function runRuntimeBenchmarks({
+  categoryFilter = 'all',
+  timeoutMs = 120000,
+  runs = Math.max(1, Math.trunc(Number(getArg('--runs', '5'))) || 5),
+  graphics = getArg('--graphics', 'software'),
+} = {}) {
+  if (!Object.hasOwn(GRAPHICS, graphics)) throw new Error(`--graphics must be one of: ${Object.keys(GRAPHICS).join(', ')}`);
   const selected =
     categoryFilter === 'all'
       ? RUNTIME_SCENARIOS
@@ -432,26 +495,28 @@ export async function runRuntimeBenchmarks({ categoryFilter = 'all', timeoutMs =
   const chromium = await loadPlaywright();
   const browser = await chromium.launch({
     headless: true,
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    ...GRAPHICS[graphics],
   });
+  const browserVersion = browser.version();
+  const renderer = await readRenderer(browser);
+  if (graphics === 'gpu' && /swiftshader|llvmpipe|unavailable/i.test(renderer)) {
+    await browser.close();
+    server.close();
+    throw new Error(`--graphics gpu found no hardware renderer (${renderer})`);
+  }
 
-  const results = [];
+  const samples = new Map(built.map(meta => [meta.id, []]));
   try {
-    console.log(`\n=== Running ${built.length} CDP Chromium runtime scenarios ===`);
-    for (const meta of built) {
-      process.stdout.write(`  ${meta.id.padEnd(46)} ... `);
-      const r = await runOneScenario(browser, url, meta, timeoutMs);
-      results.push(r);
-      if (r.fatalError) {
-        console.log(`FAILED: ${r.fatalError}`);
-      } else {
-        const errTag = r.errors.length ? ` [err:${r.errors.length}]` : '';
-        console.log(
-          `imp=${r.importMs}ms mnt=${r.mountMs}ms str=${r.stressMs}ms | ` +
-            `scr=${r.scriptDurationMs}ms lay=${r.layoutCount}(${r.layoutDurationMs}ms) sty=${r.recalcStyleDurationMs}ms | ` +
-            `p95=${r.frames?.p95Ms ?? 0}ms p99=${r.frames?.p99Ms ?? 0}ms | ` +
-            `peak=${r.heapPeakMb}MB c1=${r.firstCycleRetainedMb}MB c2=${r.retainedMb}MB nodes=${r.nodesPeak}${errTag}`,
-        );
+    console.log(`\n=== Running ${built.length} CDP Chromium runtime scenarios × ${runs} (${graphics}: ${renderer}) ===`);
+    for (let run = 1; run <= runs; run++) {
+      for (const meta of shuffled(built, run)) {
+        process.stdout.write(`  ${run}/${runs} ${meta.id.padEnd(46)} ... `);
+        const r = await runOneScenario(browser, url, meta, timeoutMs);
+        samples.get(meta.id).push(r);
+        console.log(r.fatalError
+          ? `FAILED: ${r.fatalError}`
+          : `imp=${r.importMs}ms mnt=${r.mountMs}ms str=${r.stressMs}ms task=${r.taskDurationMs}ms ` +
+            `p95=${r.frames?.p95Ms ?? 0}ms peak=${r.heapPeakMb}MB${r.errors.length ? ` [err:${r.errors.length}]` : ''}`);
       }
     }
   } finally {
@@ -464,7 +529,11 @@ export async function runRuntimeBenchmarks({ categoryFilter = 'all', timeoutMs =
     timestamp: new Date().toISOString(),
     versions: readInstalledVersions(),
     categoryFilter,
-    scenarios: results,
+    runs,
+    graphics,
+    renderer,
+    browserVersion,
+    scenarios: built.map(meta => summarizeRuns(samples.get(meta.id))),
   };
 }
 

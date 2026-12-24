@@ -33,7 +33,11 @@ const combined = {
     cpus: os.cpus().length,
     totalMemGb,
     nodeVersion: process.version,
+    browserVersion: runtimeReport.browserVersion,
+    graphics: runtimeReport.graphics,
+    renderer: runtimeReport.renderer,
   },
+  runs: runtimeReport.runs,
   versions: bundleReport.versions,
   bundles: bundleReport.bundles,
   scenarios: runtimeReport.scenarios,
@@ -67,7 +71,8 @@ lines.push(`# Head-to-Head Competitor Benchmark Report (\`${label}\`)`);
 lines.push('');
 lines.push(`- **Generated:** ${combined.timestamp}`);
 lines.push(`- **Environment:** ${combined.environment.platform}-${combined.environment.arch} (${combined.environment.cpus} vCPUs, ${combined.environment.totalMemGb} GiB RAM, Node ${combined.environment.nodeVersion})`);
-lines.push(`- **Methodology:** Production minified ESM via \`esbuild\` (gzip-9 & brotli-11, JS + CSS reported separately); headless Chromium CDP (\`Performance.getMetrics\`, explicit \`HeapProfiler.collectGarbage\` before/after, Cycle 1 & Cycle 2 retention, 1440×900 viewport, identical seeded datasets).`);
+lines.push(`- **Runs:** median of ${combined.runs} per scenario, shuffled order; Chromium ${combined.environment.browserVersion}; ${combined.environment.graphics} graphics (${combined.environment.renderer})`);
+lines.push(`- **Methodology:** Production minified ESM via \`esbuild\` (gzip-9 & brotli-11, JS + CSS reported separately); headless Chromium CDP (\`Performance.getMetrics\`, explicit \`HeapProfiler.collectGarbage\` before/after, Cycle 1 & Cycle 2 retention, 1440×900 viewport, identical seeded datasets). Stress time includes the scripted 60 Hz frames, so close results often share that floor; CPU time (main-thread tasks over import, mount and stress) separates them. TanStack entries are headless: they exclude the interface a full grid ships.`);
 lines.push('');
 lines.push('## Pinned Package Versions');
 lines.push('');
@@ -86,16 +91,16 @@ for (const cat of CATEGORIES) {
   if (catBundles.length > 0) {
     lines.push('### Bundle Size (KiB — minified ESM, gzip-9 / brotli-11)');
     lines.push('');
-    lines.push('| Entry | Scope | JS Raw | JS gz / br | CSS gz / br | Total gz / br | Amortized / comp (gz) | Modules |');
-    lines.push('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |');
+    lines.push('| Entry | Scope | JS Raw | JS gz / br | CSS gz / br | Total gz / br | First load gz / br | Amortized / comp (gz) | Modules |');
+    lines.push('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
     for (const b of catBundles) {
       if (b.error) {
-        lines.push(`| ${b.label} | ${b.scope} | ERROR | ${b.error} | — | — | — | — |`);
+        lines.push(`| ${b.label} | ${b.scope} | ERROR | ${b.error} | — | — | — | — | — |`);
         continue;
       }
       const amort = b.amortizedPerComponent ? `${kb(b.amortizedPerComponent.totalGzipBytes)} KiB` : '—';
       lines.push(
-        `| ${b.label} | \`${b.scope}\` | ${kb(b.js.rawBytes)} KiB | ${fmtSize(b.js)} | ${fmtSize(b.css)} | **${fmtSize(b.total)}** | ${amort} | ${b.moduleCount} |`,
+        `| ${b.label} | \`${b.scope}\` | ${kb(b.js.rawBytes)} KiB | ${fmtSize(b.js)} | ${fmtSize(b.css)} | **${fmtSize(b.total)}** | ${fmtSize(b.initial)} | ${amort} | ${b.moduleCount} |`,
       );
     }
     lines.push('');
@@ -107,17 +112,18 @@ for (const cat of CATEGORIES) {
     const rows = catScenarios.filter(s => s.workload === wl);
     lines.push(`### Runtime: \`${wl}\``);
     lines.push('');
-    lines.push('| Library | Import ms | Mount ms | Stress ms | Script ms | Layout ms (cnt) | Style ms | p95 / p99 frm | Peak Heap MB | C1 / C2 Retain MB | Peak Nodes | Errors |');
-    lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+    lines.push('| Library | Import ms | Mount ms | Stress ms (min–max) | CPU ms (min–max) | Script ms | Layout ms (cnt) | Style ms | p95 / p99 frm | Peak Heap MB | C1 / C2 Retain MB | Peak Nodes | Errors |');
+    lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+    const range = (r, key) => r.spread?.[key] ? ` (${r.spread[key].map(fmtMs).join('–')})` : '';
     for (const r of rows) {
       if (r.fatalError) {
-        lines.push(`| ${r.library} | FAILED | ${r.fatalError.replace(/\|/g, '/').slice(0, 80)} | — | — | — | — | — | — | — | — | ${r.errors?.length ?? 0} |`);
+        lines.push(`| ${r.library} | FAILED | ${r.fatalError.replace(/\|/g, '/').slice(0, 80)} | — | — | — | — | — | — | — | — | — | ${r.errors?.length ?? 0} |`);
         continue;
       }
       const frm = `${fmtMs(r.frames?.p95Ms)} / ${fmtMs(r.frames?.p99Ms)}`;
       const retain = `${Number(r.firstCycleRetainedMb ?? 0).toFixed(2)} / ${Number(r.retainedMb ?? 0).toFixed(2)}`;
       lines.push(
-        `| ${r.library} | ${fmtMs(r.importMs)} | ${fmtMs(r.mountMs)} | **${fmtMs(r.stressMs)}** | ${fmtMs(r.scriptDurationMs)} | ${fmtMs(r.layoutDurationMs)} (${r.layoutCount}) | ${fmtMs(r.recalcStyleDurationMs)} | ${frm} | ${Number(r.heapPeakMb).toFixed(1)} | ${retain} | ${r.nodesPeak} | ${r.errors.length} |`,
+        `| ${r.library} | ${fmtMs(r.importMs)} | ${fmtMs(r.mountMs)} | **${fmtMs(r.stressMs)}**${range(r, 'stressMs')} | ${fmtMs(r.taskDurationMs)}${range(r, 'taskDurationMs')} | ${fmtMs(r.scriptDurationMs)} | ${fmtMs(r.layoutDurationMs)} (${r.layoutCount}) | ${fmtMs(r.recalcStyleDurationMs)} | ${frm} | ${Number(r.heapPeakMb).toFixed(1)} | ${retain} | ${r.nodesPeak} | ${r.errors.length} |`,
       );
     }
     lines.push('');

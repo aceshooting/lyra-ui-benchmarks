@@ -42,9 +42,28 @@ async function measureCssFiles(cssPaths) {
   return compressSizes(res.outputFiles[0].contents);
 }
 
+/** Gzip/brotli of the entry chunk plus every chunk it imports statically: what loads before any lazy part. */
+async function measureInitialJs(options) {
+  const res = await esbuild.build({ ...options, splitting: true, outdir: path.join(COMP_DIR, '.initial') });
+  const outputs = res.metafile.outputs;
+  const contents = new Map(res.outputFiles.map(file => [path.resolve(file.path), file.contents]));
+  const entry = Object.keys(outputs).find(key => outputs[key].entryPoint?.endsWith(options.stdin.sourcefile));
+  if (!entry) throw new Error(`No initial chunk found for ${options.stdin.sourcefile}`);
+  const initial = new Set([entry]);
+  // A Set visits entries added while it is iterated, so this walks the whole static import graph.
+  for (const key of initial) {
+    for (const { path: imported, kind } of outputs[key].imports) {
+      if (kind === 'import-statement' && outputs[imported]) initial.add(imported);
+    }
+  }
+  let total = zeroSizes();
+  for (const key of initial) total = sumSizes(total, compressSizes(contents.get(path.resolve(key))));
+  return total;
+}
+
 async function measureJsEntry(spec) {
   const externals = [...NODE_BUILTINS, ...(spec.external ?? [])];
-  const res = await esbuild.build({
+  const options = {
     stdin: {
       contents: spec.code,
       resolveDir: COMP_DIR,
@@ -64,12 +83,14 @@ async function measureJsEntry(spec) {
     external: externals,
     plugins: [createWorkspaceResolverPlugin(externals)],
     logLevel: 'silent',
-  });
+  };
+  const [res, initialJs] = await Promise.all([esbuild.build(options), measureInitialJs(options)]);
 
   const codeBuf = res.outputFiles[0].contents;
   const js = compressSizes(codeBuf);
   const css = await measureCssFiles(spec.cssFiles ?? []);
   const total = sumSizes(js, css);
+  const initial = sumSizes(initialJs, css);
 
   const outputs = Object.values(res.metafile.outputs);
   const outInputs = outputs[0]?.inputs ?? {};
@@ -95,6 +116,7 @@ async function measureJsEntry(spec) {
     js,
     css,
     total,
+    initial,
     amortizedPerComponent:
       (spec.componentCount ?? 1) > 1
         ? {

@@ -58,6 +58,42 @@ function withTimeout(promise, ms, labelText) {
   return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
 }
 
+/** Totals per function: `selfMs` in its own code, `totalMs` including callees (recursion counted once). */
+function summarizeProfile(profile, limit = 45) {
+  const byId = new Map(profile.nodes.map(node => [node.id, node]));
+  const self = new Map();
+  profile.samples.forEach((id, index) => self.set(id, (self.get(id) ?? 0) + profile.timeDeltas[index] / 1000));
+  const rows = new Map();
+  const rowFor = ({ functionName, url, lineNumber }) => {
+    const key = `${functionName || '(anonymous)'} ${url.split('?')[0].split('/').slice(-2).join('/')}:${lineNumber + 1}`;
+    if (!rows.has(key)) rows.set(key, { fn: key, selfMs: 0, totalMs: 0 });
+    return rows.get(key);
+  };
+  const visit = (id, open) => {
+    const node = byId.get(id);
+    const row = rowFor(node.callFrame);
+    const nested = open.has(row);
+    if (!nested) open.add(row);
+    let total = self.get(id) ?? 0;
+    row.selfMs += total;
+    for (const child of node.children ?? []) total += visit(child, open);
+    if (!nested) {
+      row.totalMs += total;
+      open.delete(row);
+    }
+    return total;
+  };
+  visit(profile.nodes[0].id, new Set());
+  const top = key =>
+    [...rows.values()]
+      .sort((a, b) => b[key] - a[key])
+      .slice(0, limit)
+      .map(row => ({ fn: row.fn, selfMs: round(row.selfMs, 1), totalMs: round(row.totalMs, 1) }));
+  return { bySelf: top('selfMs'), byTotal: top('totalMs') };
+}
+
+const profiling = process.argv.includes('--profile');
+
 async function runStressScenario(context, baseUrl, meta) {
   const page = await context.newPage();
   const errors = [];
@@ -103,6 +139,18 @@ async function runStressScenario(context, baseUrl, meta) {
       if ((m.JSEventListeners || 0) > peakListeners) peakListeners = Math.round(m.JSEventListeners);
     };
 
+    if (profiling) {
+      await cdp.send('Profiler.enable');
+      await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+      await cdp.send('Profiler.start');
+    }
+    const takeProfile = async restart => {
+      if (!profiling) return undefined;
+      const { profile } = await cdp.send('Profiler.stop');
+      if (restart) await cdp.send('Profiler.start');
+      return summarizeProfile(profile);
+    };
+
     // Phase 2: First mount + settle
     const mountRes = await withTimeout(
       page.evaluate(id => window.__LYRA_EXTREME__.mountScenario(id), meta.id),
@@ -111,6 +159,7 @@ async function runStressScenario(context, baseUrl, meta) {
     );
     const mAfterMount = await getMetrics(cdp);
     recordPeak(mAfterMount);
+    const mountProfile = await takeProfile(true);
 
     // Phase 3: Extreme stress workload with periodic peak-RAM/DOM sampling
     let polling = false;
@@ -137,6 +186,13 @@ async function runStressScenario(context, baseUrl, meta) {
 
     const mAfterStress = await getMetrics(cdp);
     recordPeak(mAfterStress);
+    const stressProfile = await takeProfile(false);
+    const phase = (from, to) => ({
+      taskMs: round(((to.TaskDuration || 0) - (from.TaskDuration || 0)) * 1000),
+      layoutMs: round(((to.LayoutDuration || 0) - (from.LayoutDuration || 0)) * 1000),
+      styleMs: round(((to.RecalcStyleDuration || 0) - (from.RecalcStyleDuration || 0)) * 1000),
+      nodes: Math.round(to.Nodes || 0),
+    });
 
     // Phase 4: Unmount + GC leak check (Cycle 1 — includes one-time template/module caches)
     await withTimeout(
@@ -208,6 +264,8 @@ async function runStressScenario(context, baseUrl, meta) {
       stressMs: stressRes.stressMs,
       totalMs: round(imp.importMs + mountRes.mountMs + stressRes.stressMs),
       taskDurationMs,
+      phases: { mount: phase(mBefore, mAfterMount), stress: phase(mAfterMount, mAfterStress) },
+      profile: profiling ? { mount: mountProfile, stress: stressProfile } : undefined,
       scriptDurationMs,
       layoutCount,
       layoutDurationMs,
@@ -570,11 +628,16 @@ function printTopBottlenecks(scenarios, sweep) {
 const { server, url } = await startHarnessServer(0);
 const browser = await chromium.launch({
   headless: true,
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  ...(process.argv.includes('--gpu')
+    ? { channel: 'chromium', args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu-rasterization'] }
+    : { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }),
 });
 
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    ...(process.argv.includes('--reduced-motion') ? { reducedMotion: 'reduce' } : {}),
+  });
 
   // Discover scenario metadata from extreme.html AND pre-warm Vite's npm dep optimizer once
   // on a throwaway page so Vite never triggers a mid-benchmark HMR full-reload during Suite 4
@@ -599,7 +662,7 @@ try {
       ? allScenarios
       : suiteFilter === 'sweep'
         ? []
-        : allScenarios.filter(s => s.suite === suiteFilter);
+        : allScenarios.filter(s => suiteFilter.split(',').some(part => s.suite === part || s.id === part));
 
   const scenarioResults = [];
   for (const meta of selectedScenarios) {

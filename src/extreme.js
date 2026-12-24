@@ -46,6 +46,12 @@ const MODULE_LOADERS = {
   'lr-heatmap': () => import('@aceshooting/lyra-ui/components/lr-heatmap.js'),
   'lr-gantt': () => import('@aceshooting/lyra-ui/components/lr-gantt.js'),
   'lr-scheduler': () => import('@aceshooting/lyra-ui/components/lr-scheduler.js'),
+  'lr-chat-message': () => import('@aceshooting/lyra-ui/components/lr-chat-message.js'),
+  'lr-chat-viewport': () => import('@aceshooting/lyra-ui/components/lr-chat-viewport.js'),
+  'lr-markdown': () => import('@aceshooting/lyra-ui/components/lr-markdown.js'),
+  'lr-transcript-feed': () => import('@aceshooting/lyra-ui/components/lr-transcript-feed.js'),
+  'lr-dialog': () => import('@aceshooting/lyra-ui/components/lr-dialog.js'),
+  'lr-map': () => import('@aceshooting/lyra-ui/components/lr-map.js'),
   'data-preparation': () => import('@aceshooting/lyra-ui/utilities/data-preparation.js'),
   'all-registered': () => import('virtual:lyra-all-registered'),
 };
@@ -2329,6 +2335,204 @@ export const SCENARIOS = [
     },
   },
 
+  {
+    id: 'conversation/chat-1k-slotted',
+    suite: 'conversation',
+    label: 'lr-chat-viewport (1k slotted lr-chat-message: scroll + 60 token updates + 20 appends)',
+    imports: ['lr-chat-viewport', 'lr-chat-message'],
+    async mount(ctx) {
+      clearStage();
+      const t0 = performance.now();
+      const viewport = document.createElement('lr-chat-viewport');
+      viewport.style.blockSize = '640px';
+      viewport.style.inlineSize = '760px';
+      const makeMessage = i => {
+        const message = document.createElement('lr-chat-message');
+        message.messageRole = i % 2 ? 'assistant' : 'user';
+        message.timestamp = 1750000000000 + i * 60000;
+        message.textContent = `Message ${i}: latency in ${REGIONS[i & 3]} rose after deploy ${i % 37}. `.repeat(1 + (i % 4));
+        return message;
+      };
+      const batch = document.createDocumentFragment();
+      for (let i = 0; i < 1000; i++) batch.append(makeMessage(i));
+      viewport.append(batch);
+      stage.append(viewport);
+      await viewport.updateComplete;
+      await viewport.lastElementChild.updateComplete;
+      await twoFrames();
+      Object.assign(ctx, { viewport, makeMessage });
+      return { mountMs: Number((performance.now() - t0).toFixed(2)), meta: { messages: 1000 } };
+    },
+    async stress({ viewport, makeMessage }) {
+      const sampler = createFrameSampler();
+      sampler.start();
+      const t0 = performance.now();
+      const last = viewport.lastElementChild;
+      for (let token = 0; token < 60; token++) {
+        last.append(` token-${token}`);
+        await oneFrame();
+      }
+      for (let i = 0; i < 20; i++) {
+        viewport.append(makeMessage(1000 + i));
+        await oneFrame();
+      }
+      const scroller = viewport.shadowRoot?.querySelector('[part~="scroll"]');
+      for (let step = 0; scroller && step < 30; step++) {
+        scroller.scrollTop = (scroller.scrollHeight * ((step * 7) % 30)) / 30;
+        await oneFrame();
+      }
+      return { stressMs: Number((performance.now() - t0).toFixed(2)), frames: sampler.stop(), details: { scrolled: Boolean(scroller) } };
+    },
+  },
+  {
+    id: 'overlays/dialog-20',
+    suite: 'overlays',
+    label: 'lr-dialog (20 open/close cycles)',
+    imports: ['lr-dialog'],
+    async mount(ctx) {
+      clearStage();
+      const trigger = document.createElement('button');
+      trigger.textContent = 'Open';
+      stage.append(trigger);
+      trigger.focus();
+      const t0 = performance.now();
+      const dialog = document.createElement('lr-dialog');
+      dialog.label = 'Dialog';
+      dialog.innerHTML = '<p>Body content for open and close cycles.</p><button slot="footer" type="button">Done</button>';
+      stage.append(dialog);
+      await dialog.updateComplete;
+      await twoFrames();
+      ctx.dialog = dialog;
+      return { mountMs: Number((performance.now() - t0).toFixed(2)) };
+    },
+    async stress({ dialog }) {
+      const sampler = createFrameSampler();
+      sampler.start();
+      const t0 = performance.now();
+      for (let i = 0; i < 20; i++) {
+        await dialog.show();
+        await oneFrame();
+        await dialog.hide();
+        await oneFrame();
+      }
+      return { stressMs: Number((performance.now() - t0).toFixed(2)), frames: sampler.stop(), details: { cycles: 20 } };
+    },
+  },
+  {
+    id: 'conversation/markdown-stream-400',
+    suite: 'conversation',
+    label: 'lr-markdown (one answer streamed in 400 chunks to ~60 KB with tables, lists and code)',
+    imports: ['lr-markdown'],
+    async mount(ctx) {
+      clearStage();
+      const t0 = performance.now();
+      const markdown = document.createElement('lr-markdown');
+      markdown.streaming = true;
+      markdown.content = '# Report\n\n';
+      stage.append(markdown);
+      await markdown.updateComplete;
+      await pauseMs(300);
+      ctx.markdown = markdown;
+      return { mountMs: Number((performance.now() - t0 - 300).toFixed(2)) };
+    },
+    async stress({ markdown }) {
+      const section = i => `## Section ${i}\n\nThroughput in **${REGIONS[i & 3]}** changed by ${i % 17}%.\n\n- item ${i}\n- item ${i + 1}\n\n| a | b |\n| - | - |\n| ${i} | ${i * 2} |\n\n\`\`\`js\nconst x = ${i};\n\`\`\`\n\n`;
+      let text = markdown.content;
+      const sampler = createFrameSampler();
+      sampler.start();
+      const t0 = performance.now();
+      for (let i = 0; i < 400; i++) {
+        text += section(i);
+        markdown.content = text;
+        await oneFrame();
+      }
+      markdown.streaming = false;
+      await markdown.updateComplete;
+      await twoFrames();
+      return { stressMs: Number((performance.now() - t0).toFixed(2)), frames: sampler.stop(), details: { length: text.length, headings: markdown.shadowRoot?.querySelectorAll('h2').length ?? 0 } };
+    },
+  },
+  {
+    id: 'conversation/transcript-feed-5k',
+    suite: 'conversation',
+    label: 'lr-transcript-feed (5k captions + 60 interim updates + 20 finals)',
+    imports: ['lr-transcript-feed'],
+    async mount(ctx) {
+      clearStage();
+      const entries = Array.from({ length: 5000 }, (_, i) => ({ id: `t-${i}`, speaker: i % 3 ? 'Agent' : 'You', text: `Caption ${i} about ${REGIONS[i & 3]}`, timestamp: 1750000000000 + i * 1000 }));
+      const t0 = performance.now();
+      const feed = document.createElement('lr-transcript-feed');
+      feed.style.cssText = 'display:block;block-size:540px;inline-size:640px';
+      feed.entries = entries;
+      stage.append(feed);
+      await feed.updateComplete;
+      await twoFrames();
+      Object.assign(ctx, { feed, entries });
+      return { mountMs: Number((performance.now() - t0).toFixed(2)), meta: { entries: entries.length } };
+    },
+    async stress({ feed, entries }) {
+      const sampler = createFrameSampler();
+      sampler.start();
+      const t0 = performance.now();
+      let current = entries;
+      for (let turn = 0; turn < 20; turn++) {
+        for (const interim of [true, true, true, false]) {
+          const entry = { id: `live-${turn}`, speaker: 'Agent', text: `Live caption ${turn} ${interim ? 'partial' : 'final'}`, interim };
+          feed.entries = [...current, entry];
+          if (!interim) current = feed.entries;
+          await feed.updateComplete;
+          await oneFrame();
+        }
+      }
+      return { stressMs: Number((performance.now() - t0).toFixed(2)), frames: sampler.stop(), details: {} };
+    },
+  },
+  {
+    id: 'map/data-layer-20k-markers-500',
+    suite: 'map',
+    label: 'lr-map (20k-point clustered layer + 500 markers + 20 data updates + pan)',
+    imports: ['lr-map'],
+    async mount(ctx) {
+      clearStage();
+      const rng = makeRng(7);
+      const makePoints = shift => ({
+        type: 'FeatureCollection',
+        features: Array.from({ length: 20000 }, (_, i) => ({ type: 'Feature', id: i, properties: { value: (i + shift) % 100 }, geometry: { type: 'Point', coordinates: [rng() * 300 - 150, rng() * 140 - 70] } })),
+      });
+      const datasets = [makePoints(0), makePoints(1)];
+      const makeMarkers = shift => Array.from({ length: 500 }, (_, i) => ({ id: `m-${i}`, lngLat: [((i * 37 + shift) % 300) - 150, ((i * 17) % 120) - 60], label: `Marker ${i}` }));
+      const t0 = performance.now();
+      const map = document.createElement('lr-map');
+      map.style.cssText = 'display:block;block-size:560px;inline-size:900px';
+      map.mapStyle = { version: 8, sources: {}, layers: [] };
+      map.zoom = 2;
+      map.dataLayers = [{ sourceId: 'points', geojson: datasets[0], cluster: true }];
+      map.markers = makeMarkers(0);
+      stage.append(map);
+      await map.updateComplete;
+      await map.whenStyleReady();
+      await map.whenIdle();
+      Object.assign(ctx, { map, datasets, makeMarkers });
+      return { mountMs: Number((performance.now() - t0).toFixed(2)), meta: { points: 20000, markers: 500 } };
+    },
+    async stress({ map, datasets, makeMarkers }) {
+      const sampler = createFrameSampler();
+      sampler.start();
+      const t0 = performance.now();
+      for (let i = 1; i <= 20; i++) {
+        map.markers = makeMarkers(i);
+        map.dataLayers = [{ sourceId: 'points', geojson: datasets[i % 2], cluster: true }];
+        await map.updateComplete;
+        await oneFrame();
+      }
+      for (let i = 0; i < 30; i++) {
+        map.jumpTo({ center: [i * 3 - 45, i - 15], zoom: 2 + (i % 5) * 0.4 });
+        await oneFrame();
+      }
+      await map.whenIdle();
+      return { stressMs: Number((performance.now() - t0).toFixed(2)), frames: sampler.stop(), details: {} };
+    },
+  },
   {
     id: 'lists/scheduler-2k',
     suite: 'lists',

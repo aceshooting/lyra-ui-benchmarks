@@ -32,6 +32,30 @@ frame times).
 - **`sweep-all-348.mjs`**: Automated mount/update/unmount/memory sweep across the full Lyra UI
   component catalog.
 
+## Results for Lyra UI 38.3.0
+
+Median stress time in milliseconds over 9 runs, with main-thread CPU time in parentheses; lower is
+better. Chromium 161, 64 vCPUs, GPU rendering, 2026-12-24. [RESULTS.md](RESULTS.md) has every
+library, the spread of the runs and the bundle sizes.
+
+| Workload | Lyra UI | Best other library | Reading |
+|---|---:|---:|---|
+| 500 sparklines | 198 (360) | uPlot 653 (320) | Lyra finishes first, uPlot uses less CPU |
+| Grid, 50k rows × 20 | 548 (411) | TanStack 583 (522), headless | Lyra ahead, ranges overlap |
+| Grid, 10k rows × 20 | 549 (336) | TanStack 512 (406), headless | TanStack ahead |
+| Table, 10k rows × 20 (`lr-table`) | 735 (638) | TanStack 512 (406), headless | Lyra last of five |
+| Bar chart, 10k points | 110 (129) | uPlot 108 (83) | tie, uPlot uses less CPU |
+| Line chart, 50k points, streaming | 557 (205) | uPlot 557 (333) | tie, Lyra uses less CPU |
+| Virtual list, 100k rows | 576 (140) | TanStack 575 (133), headless | tie |
+| Graph, 10k nodes and 20k edges, WebGL2 | 492 (230) | Sigma 492 (426) | tie, Lyra uses less CPU |
+| 200 inputs | 71 (131) | Shoelace 70 (135) | tie |
+| 20 dialog open and close cycles | 654 (220) | Shoelace 661 (91) | tie, Lyra uses the most CPU |
+| 500 buttons | 157 (238) | Shoelace 142 (206) | Shoelace ahead |
+| Five-component kit, gzip | 127 KiB | Shoelace 31 KiB | Lyra is the largest |
+
+Several workloads replay a fixed number of 60 Hz frames, so equal times often mean that both
+libraries kept up; compare the CPU time there.
+
 ## Prerequisites
 
 - **Node.js ≥ 22** and **pnpm** (or npm)
@@ -66,6 +90,9 @@ Run a single category or bundles only:
 pnpm --dir competitors run bench:bundles
 pnpm --dir competitors run bench:runtime -- --category data-grids
 ```
+
+`--runs <n>` sets the repetitions (default 5) and `--graphics gpu` uses a host GPU instead of software
+rendering.
 
 Reports are written to `results/competitors-<label>.json` and `results/competitors-<label>.md`
 (gitignored by default so local runs stay clean).
