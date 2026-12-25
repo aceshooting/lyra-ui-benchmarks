@@ -32,29 +32,42 @@ frame times).
 - **`sweep-all-348.mjs`**: Automated mount/update/unmount/memory sweep across the full Lyra UI
   component catalog.
 
-## Results for Lyra UI 38.3.0
+## Results for Lyra UI 38.4.0
 
 Median stress time in milliseconds over 9 runs, with main-thread CPU time in parentheses; lower is
-better. Chromium 161, 64 vCPUs, GPU rendering, 2026-12-24. [RESULTS.md](RESULTS.md) has every
-library, the spread of the runs and the bundle sizes.
+better. Chromium 161, 64 vCPUs, GPU rendering, 2026-12-25. [RESULTS.md](RESULTS.md) has every
+library, the spread of the runs and the bundle sizes; [HISTORY.md](HISTORY.md) compares the releases.
 
 | Workload | Lyra UI | Best other library | Reading |
 |---|---:|---:|---|
-| 500 sparklines | 198 (360) | uPlot 653 (320) | Lyra finishes first, uPlot uses less CPU |
-| Grid, 50k rows × 20 | 548 (411) | TanStack 583 (522), headless | Lyra ahead, ranges overlap |
-| Grid, 10k rows × 20 | 549 (336) | TanStack 512 (406), headless | TanStack ahead |
-| Table, 10k rows × 20 (`lr-table`) | 735 (638) | TanStack 512 (406), headless | Lyra last of five |
-| Bar chart, 10k points | 110 (129) | uPlot 108 (83) | tie, uPlot uses less CPU |
-| Line chart, 50k points, streaming | 557 (205) | uPlot 557 (333) | tie, Lyra uses less CPU |
-| Virtual list, 100k rows | 576 (140) | TanStack 575 (133), headless | tie |
-| Graph, 10k nodes and 20k edges, WebGL2 | 492 (230) | Sigma 492 (426) | tie, Lyra uses less CPU |
-| 200 inputs | 71 (131) | Shoelace 70 (135) | tie |
-| 20 dialog open and close cycles | 654 (220) | Shoelace 661 (91) | tie, Lyra uses the most CPU |
-| 500 buttons | 157 (238) | Shoelace 142 (206) | Shoelace ahead |
+| 500 sparklines | 199 (367) | uPlot 656 (314) | Lyra finishes first, uPlot uses less CPU |
+| Grid, 50k rows × 20 | 550 (402) | TanStack 585 (524), headless | Lyra ahead |
+| Grid, 10k rows × 20 | 533 (324) | TanStack 512 (417), headless | TanStack ahead, ranges overlap, Lyra uses less CPU |
+| Table, 10k rows × 20 (`lr-table`) | 735 (638) | TanStack 512 (417), headless | Lyra last of five |
+| Bar chart, 10k points | 110 (131) | uPlot 105 (84) | tie, uPlot uses less CPU |
+| Line chart, 50k points, streaming | 559 (201) | uPlot 555 (343) | tie, Lyra uses less CPU |
+| Virtual list, 100k rows | 571 (141) | TanStack 577 (133), headless | tie |
+| Graph, 10k nodes and 20k edges, WebGL2 | 492 (238) | Sigma 492 (432) | tie, Lyra uses less CPU |
+| 200 inputs | 72 (135) | Shoelace 70 (128) | tie |
+| 20 dialog open and close cycles | 658 (218) | Shoelace 658 (92) | tie, Lyra uses the most CPU |
+| 500 buttons | 158 (241) | Shoelace 137 (198) | Shoelace ahead |
 | Five-component kit, gzip | 127 KiB | Shoelace 31 KiB | Lyra is the largest |
 
 Several workloads replay a fixed number of 60 Hz frames, so equal times often mean that both
 libraries kept up; compare the CPU time there.
+
+## History per release
+
+[HISTORY.md](HISTORY.md) compares the published Lyra UI releases from 38.0.0 on: every component, the
+stress workloads, the competitor workloads and the bundle sizes. All releases are measured on the same
+machine from the published npm packages. Add one with three component sweeps, three stress runs and
+one competitor run:
+
+```bash
+node history.mjs record --version <version> --commit <sha> --date <yyyy-mm-dd> \
+  --sweep a.json,b.json,c.json --stress a.json,b.json,c.json --competitors c.json
+node history.mjs render
+```
 
 ## Prerequisites
 

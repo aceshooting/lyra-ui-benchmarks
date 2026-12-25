@@ -17,6 +17,7 @@
  *     [--soak-cycles 10] \
  *     [--confirm-cycles 20] \
  *     [--skip-confirm] \
+ *     [--trace-origins]   (adds the script positions that force layout or style work; times are not comparable) \
  *     [--commit-sha <sha>]
  */
 
@@ -44,6 +45,7 @@ const timeoutMs = Number(getArg('--timeout-ms', '45000')) || 45000;
 const soakCycles = Math.max(3, Number(getArg('--soak-cycles', '10')) || 10);
 const confirmWindow = Math.max(15, Number(getArg('--confirm-cycles', '45')) || 45);
 const skipConfirm = hasFlag('--skip-confirm');
+const traceOrigins = hasFlag('--trace-origins');
 const reconfirmJsonPath = getArg('--reconfirm-json', '');
 const extraConfirmTags = getArg('--extra-confirm', '')
   .split(',')
@@ -61,6 +63,43 @@ const KB = 1024;
 function round(v, digits = 2) {
   const f = 10 ** digits;
   return Math.round((Number(v) || 0) * f) / f;
+}
+
+/** Runs `action` under a trace and returns the script positions that forced layout or style work, most frequent first. */
+async function withOrigins(page, action) {
+  if (!traceOrigins) return { value: await action(), origins: undefined };
+  const session = await page.context().browser().newBrowserCDPSession();
+  const events = [];
+  session.on('Tracing.dataCollected', ({ value }) => events.push(...value));
+  await session.send('Tracing.start', {
+    transferMode: 'ReportEvents',
+    traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.stack'] },
+  });
+  let value;
+  try {
+    value = await action();
+  } finally {
+    const complete = new Promise(resolve => session.once('Tracing.tracingComplete', resolve));
+    await session.send('Tracing.end');
+    await complete;
+    await session.detach();
+  }
+  const totals = new Map();
+  for (const event of events) {
+    const kind = event.name === 'Layout' ? 'layout' : event.name === 'UpdateLayoutTree' ? 'style' : null;
+    if (!kind || event.ph === 'E') continue;
+    const stack = event.args?.beginData?.stackTrace ?? [];
+    const frames = stack
+      .slice(0, 4)
+      .map(f => `${f.functionName || '(anonymous)'} ${String(f.url).replace(/^.*\/packages\//, '').replace(/[?].*$/, '')}:${f.lineNumber}`);
+    const key = `${kind} | ${frames.join(' < ')}`;
+    const entry = totals.get(key) ?? { kind, frames, count: 0, ms: 0 };
+    entry.count += 1;
+    entry.ms += (event.dur ?? 0) / 1000;
+    totals.set(key, entry);
+  }
+  const origins = [...totals.values()].sort((a, b) => b.count - a.count).slice(0, 12);
+  return { value, origins: origins.map(entry => ({ ...entry, ms: round(entry.ms, 2) })) };
 }
 
 function sleep(ms) {
@@ -1182,11 +1221,11 @@ async function sweepOneComponent(browser, baseUrl, spec) {
     // ------------------------------------------------------------------
     await fullGc(page, cdp, 20, 2);
     const mPreBurst = await getMetrics(cdp);
-    const burst = await withTimeout(
-      page.evaluate(
+    const { value: burst, origins: burstOrigins } = await withTimeout(
+      withOrigins(page, () => page.evaluate(
         ([tag, count, plan]) => window.__SWEEP__.burstMount(tag, count, plan),
         [spec.tag, spec.burstCount, spec.updatePlan],
-      ),
+      )),
       timeoutMs,
       `${spec.tag}:burstMount`,
     );
@@ -1207,8 +1246,8 @@ async function sweepOneComponent(browser, baseUrl, spec) {
     // Phase 3: Update/Toggle Stress (20 rapid updates on burst instances)
     // ------------------------------------------------------------------
     const mPreStress = await getMetrics(cdp);
-    const stress = await withTimeout(
-      page.evaluate(() => window.__SWEEP__.stressUpdates(20)),
+    const { value: stress, origins: stressOrigins } = await withTimeout(
+      withOrigins(page, () => page.evaluate(() => window.__SWEEP__.stressUpdates(20))),
       timeoutMs,
       `${spec.tag}:stressUpdates`,
     );
@@ -1308,6 +1347,7 @@ async function sweepOneComponent(browser, baseUrl, spec) {
         nodesPerInstance: round(burstNodesDelta / spec.burstCount, 2),
         listenersDelta: burstListenersDelta,
         listenersPerInstance: round(burstListenersDelta / spec.burstCount, 2),
+        ...(burstOrigins ? { origins: burstOrigins } : {}),
       },
 
       // Phase 3: Update/Toggle Stress (20 rapid updates)
@@ -1320,6 +1360,7 @@ async function sweepOneComponent(browser, baseUrl, spec) {
         recalcStyleCount: stressRecalcStyleCount,
         recalcStyleDurationMs: stressRecalcStyleDurationMs,
         scriptDurationMs: stressScriptDurationMs,
+        ...(stressOrigins ? { origins: stressOrigins } : {}),
       },
 
       // Phase 4: Mount/Unmount GC Leak Soak (10 cycles)
