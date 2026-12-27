@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BENCH_ROOT, kb } from './lib/resolve.mjs';
+import { BENCH_ROOT, kb, readInstalledVersions } from './lib/resolve.mjs';
 import { runBundleBenchmarks } from './bench-bundles.mjs';
 import { runRuntimeBenchmarks } from './bench-runtime.mjs';
 
@@ -21,7 +21,9 @@ console.log(`  LYRA UI HEAD-TO-HEAD COMPETITOR BENCHMARK SUITE (${label})`);
 console.log(`  Platform: ${process.platform}-${process.arch} | CPUs: ${os.cpus().length} | RAM: ${totalMemGb} GiB | Node: ${process.version}`);
 console.log('====================================================================');
 
-const bundleReport = await runBundleBenchmarks();
+const bundleReport = process.argv.includes('--no-bundles')
+  ? { versions: readInstalledVersions(), bundles: [] }
+  : await runBundleBenchmarks();
 const runtimeReport = await runRuntimeBenchmarks({ categoryFilter, timeoutMs });
 
 const combined = {
@@ -64,6 +66,8 @@ const CATEGORIES = [
   { key: 'data-grids', title: '3. Data Grids & Tables (10k×20 & 50k×20 Virtual Scroll + Sort + Filter)' },
   { key: 'virtual-lists', title: '4. Virtual Lists (100k Rows Mount + Rapid Scroll + Source Swap)' },
   { key: 'graphs', title: '5. Large Graphs (10k Nodes / 20k Edges Render + Pan/Zoom + Hover)' },
+  { key: 'components', title: '6. Components (one workload per component with a counterpart)' },
+  { key: 'chart-types', title: '7. Chart Types (pie to box plot)' },
 ];
 
 const lines = [];

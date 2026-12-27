@@ -1,3 +1,5 @@
+import { COMPANION_SCENARIOS } from './companions.js';
+
 const stage = document.getElementById('stage');
 const statusEl = document.getElementById('status');
 
@@ -16,6 +18,9 @@ function twoFrames() {
 function pauseMs(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
+
+/** Names that Lyra UI 39 changed; earlier versions know only the former one. */
+const nameIn = (el, name, former) => (name in el ? name : former);
 
 function clearStage() {
   stage.innerHTML = '';
@@ -52,6 +57,16 @@ const MODULE_LOADERS = {
   'lr-transcript-feed': () => import('@aceshooting/lyra-ui/components/lr-transcript-feed.js'),
   'lr-dialog': () => import('@aceshooting/lyra-ui/components/lr-dialog.js'),
   'lr-map': () => import('@aceshooting/lyra-ui/components/lr-map.js'),
+  'lr-flag': () => import('@aceshooting/lyra-ui/components/lr-flag.js'),
+  flags: () => import('@aceshooting/lyra-flags'),
+  'docx-editor': () => import('@aceshooting/lyra-docs/docx/editor'),
+  'xlsx-editor': () => import('@aceshooting/lyra-docs/xlsx/editor'),
+  'gen-view': () => import('@aceshooting/lyra-gen/gen-view.js'),
+  'gen-devtools': () => import('@aceshooting/lyra-gen/devtools.js'),
+  'gen-catalog': () => import('@aceshooting/lyra-gen/catalog.js'),
+  'gen-runtime': () => import('@aceshooting/lyra-gen/runtime.js'),
+  'live-chat': () => import('@aceshooting/lyra-live/live-chat.js'),
+  'live-transports': () => import('@aceshooting/lyra-live/transports.js'),
   'data-preparation': () => import('@aceshooting/lyra-ui/utilities/data-preparation.js'),
   'all-registered': () => import('virtual:lyra-all-registered'),
 };
@@ -978,7 +993,7 @@ function makeTableScenario(id, { rowsCount }) {
       // 2. Filter typing storm
       const queries = ['s', 'se', 'ser', 'service', 'service node 4', 'service node 42', '', 'emea', 'amer', 'pending', ''];
       for (const q of queries) {
-        tbl.filterText = q;
+        tbl[nameIn(tbl, 'query', 'filterText')] = q;
         await tbl.updateComplete;
         await oneFrame();
       }
@@ -1141,7 +1156,7 @@ function makeDataGridScenario(id, { rowsCount }) {
 
       // 3. Global search + column filter churn
       for (const term of ['node 1', 'node 12', 'node 123', 'emea', '']) {
-        grid.searchTerm = term;
+        grid[nameIn(grid, 'query', 'searchTerm')] = term;
         await grid.updateComplete;
         await oneFrame();
       }
@@ -1408,7 +1423,7 @@ export const SCENARIOS = [
       hero.style.display = 'block';
       hero.style.width = '1100px';
       hero.style.height = '64px';
-      hero.appearance = 'gradient';
+      hero[nameIn(hero, 'fillStyle', 'appearance')] = 'gradient';
       hero.curve = 'linear';
       hero.values = big50k;
       stage.appendChild(hero);
@@ -1420,7 +1435,7 @@ export const SCENARIOS = [
       const frag = document.createDocumentFragment();
       for (let i = 0; i < 500; i++) {
         const sp = document.createElement('lr-sparkline');
-        sp.appearance = appearances[i % 3];
+        sp[nameIn(sp, 'fillStyle', 'appearance')] = appearances[i % 3];
         sp.mark = i % 5 === 0 ? 'bar' : 'line';
         const arr = new Array(120);
         for (let k = 0; k < 120; k++) arr[k] = Math.sin((k + i) * 0.15) * 30 + 50;
@@ -1591,7 +1606,7 @@ export const SCENARIOS = [
       const t0 = performance.now();
 
       for (const term of ['spec', 'spec 4', 'specification document 42', 'emea', '']) {
-        dl.searchTerm = term;
+        dl[nameIn(dl, 'query', 'searchTerm')] = term;
         await dl.updateComplete;
         await oneFrame();
       }
@@ -2601,6 +2616,7 @@ export const SCENARIOS = [
   },
 ];
 
+SCENARIOS.push(...COMPANION_SCENARIOS);
 const scenarioMap = new Map(SCENARIOS.map(s => [s.id, s]));
 const activeContexts = new Map();
 

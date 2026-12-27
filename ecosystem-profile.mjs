@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { startHarnessServer } from './server.mjs';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
-const repoDir = path.resolve(rootDir, '../lyra-ui');
+const repoDir = path.resolve(process.env.LYRA_UI_REPO ?? path.join(rootDir, '../lyra-ui'));
 const requireFromRepo = createRequire(path.join(repoDir, 'package.json'));
 const pw = await import(requireFromRepo.resolve('playwright'));
 const chromium = pw.chromium ?? pw.default?.chromium;
@@ -33,7 +33,7 @@ try {
 
   const results = {};
 
-  console.log(`\n=== Lyra Full-Ecosystem Audit (${label}) — ${tags.length} lyra-ui components + 5 companions ===`);
+  console.log(`\n=== Lyra Full-Ecosystem Audit (${label}) — ${tags.length} lyra-ui components + map and 3D companions ===`);
 
   // 1. Narrow 320px Light + Dark + RTL + Forced-Colors component sweep
   results.responsiveLight320 = await page.evaluate(
@@ -60,9 +60,6 @@ try {
   for (const [key, fn] of [
     ['lyraMap', 'stressLyraMap'],
     ['lyra3d', 'stressLyra3d'],
-    ['lyraGen', 'stressLyraGen'],
-    ['lyraDocs', 'stressLyraDocs'],
-    ['lyraLive', 'stressLyraLive'],
   ]) {
     try {
       results[key] = await page.evaluate(f => window.__LYRA_ECOSYSTEM__.ECOSYSTEM_SUITES[f](), fn);

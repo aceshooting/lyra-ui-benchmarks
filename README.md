@@ -23,11 +23,15 @@ frame times).
 | **3. Data Grids & Tables** | `grid-10k-x20`, `grid-50k-x20` (virtual scroll + sort + filter) | `lr-data-grid`, `lr-table`, `@tanstack/table-core` + `@tanstack/virtual-core`, `@revolist/revogrid`, `ag-grid-community` |
 | **4. Virtual Lists** | `virtual-100k` (100k rows mount + rapid scroll + source swap) | `lr-virtual-list`, `@lit-labs/virtualizer`, `@tanstack/virtual-core` |
 | **5. Large Graphs** | `graph-10k-20k` (10k nodes / 20k edges mount + pan/zoom + hover) | `lr-graph` (WebGL2 `graph-gl2` & 2D canvas), `sigma` + `graphology`, `cytoscape` |
+| **6. Components** (`components`) | 47 workloads, one per kind of component: mount many, update, and open and close the ones that open (select, menu, tooltip, popover, drawer) | Lyra UI and every kit of category 1 that has the component |
+| **7. Chart types** (`chart-types`) | `pie-8`, `doughnut-8`, `polar-area-8`, `radar-12x4`, `scatter-1k`, `box-plot-100`, `heatmap-5k`, `treemap-200`, `sankey-40x80`, `funnel-8`, `gauge-20` | Lyra UI, `chart.js`, `echarts`, each where it has the type |
 
 ### 2. Lyra UI extreme stress & component sweeps
 
 - **`extreme-stress.mjs`**: High-scale stress scenarios (10k–100k rows/nodes/lines across grids,
-  charts, lists, trees, timelines, diff/JSON/XML/CSV/spreadsheet viewers, and rich text).
+  charts, lists, trees, timelines, diff/JSON/XML/CSV/spreadsheet viewers, and rich text). The
+  `companions` suite covers the companion packages: flags, the Word and spreadsheet editors,
+  generated views, their developer tools and the live chat.
 - **`bundle-audit.mjs`**: Per-entry minified raw, gzip-9, and brotli-11 size breakdown.
 - **`sweep-all-348.mjs`**: Automated mount/update/unmount/memory sweep across the full Lyra UI
   component catalog.
@@ -84,7 +88,7 @@ node history.mjs render
 ```bash
 cd competitors
 pnpm install
-pnpm add -D @aceshooting/lyra-ui @aceshooting/lyra-3d playwright
+pnpm add -D @aceshooting/lyra-ui @aceshooting/lyra-3d
 npx playwright install chromium
 pnpm run bench:all -- --label local
 ```
@@ -92,7 +96,7 @@ pnpm run bench:all -- --label local
 ### Option B — Against a local `lyra-ui` checkout
 
 Place `lyra-ui` beside this repository (`../lyra-ui`, already built with `pnpm build`), or point
-`LYRA_UI_REPO` to your local checkout:
+`LYRA_UI_REPO` to your local checkout. Every script here reads that variable:
 
 ```bash
 cd competitors
@@ -105,9 +109,12 @@ Run a single category or bundles only:
 ```bash
 pnpm --dir competitors run bench:bundles
 pnpm --dir competitors run bench:runtime -- --category data-grids
+pnpm --dir competitors run bench:runtime -- --category components,chart-types --screenshots shots
 ```
 
-`--runs <n>` sets the repetitions (default 5) and `--graphics gpu` uses a host GPU instead of software
+`--category` takes a comma-separated list of categories, workloads or scenario ids. `--screenshots <dir>`
+saves a picture of every scenario after its mount, to check that all libraries show the same content.
+`--runs <n>` sets the repetitions (default 5), `--no-bundles` leaves out the bundle sizes and `--graphics gpu` uses a host GPU instead of software
 rendering.
 
 Reports are written to `results/competitors-<label>.json` and `results/competitors-<label>.md`
@@ -121,6 +128,16 @@ Reports are written to `results/competitors-<label>.json` and `results/competito
   the exact same data, column counts, scroll steps, sort/filter sequences, and graph topology.
 - **No cross-library contamination**: each scenario runs in a fresh page context from an isolated
   production bundle.
+- **Same visible work**: in categories 6 and 7 every library gets the same items, texts, size of the
+  drawing area and number of updates, through the API its own documentation recommends. A library
+  without a counterpart is left out of that workload instead of being imitated.
+- **Known limit of `lr-chart`**: it draws at most 1,000 records and samples longer data, so its
+  `bar-10k` row does less drawing than the other rows; `lr-lite-chart` is the Lyra UI row that has
+  to be compared there. `scatter-1k` stays within that limit for all libraries.
+- **No animations**: pages run with reduced motion. Web Awesome popups have their own duration
+  properties, which are set to zero, and chart libraries draw without animation.
+- **Opened means visible**: an open or close step ends when the content is visible or gone in the
+  rendered page, not when an event says so.
 - **Contributions welcome:** If any library can be configured more idiomatically or fairly using
   its public documented API without dropping tested features, please open an issue or PR!
 

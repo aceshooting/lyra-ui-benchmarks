@@ -24,7 +24,7 @@ function getArg(flag, fallback) {
   return idx >= 0 && process.argv[idx + 1] ? process.argv[idx + 1] : fallback;
 }
 
-const repoDir = path.resolve(getArg('--repo', path.resolve(scriptDir, '../lyra-ui')));
+const repoDir = path.resolve(getArg('--repo', process.env.LYRA_UI_REPO ?? path.join(scriptDir, '../lyra-ui')));
 const outDir = path.resolve(getArg('--out-dir', path.join(scriptDir, 'results')));
 const onlyMode = getArg('--only', 'all'); // all | bundle | stress
 const filterSubstr = getArg('--filter', '');

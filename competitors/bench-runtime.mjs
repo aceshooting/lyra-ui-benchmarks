@@ -171,6 +171,9 @@ function renderBenchHtml(cssLinks) {
         async stress() {
           return activeScenario.stress(activeCtx, stage);
         },
+        async present() {
+          await activeScenario.present?.(activeCtx);
+        },
         async teardown() {
           if (activeScenario?.teardown) {
             await activeScenario.teardown(activeCtx, stage);
@@ -218,6 +221,8 @@ function startStaticServer() {
     });
   });
 }
+
+const screenshotDir = getArg('--screenshots', '');
 
 async function runOneScenario(browser, baseUrl, meta, timeoutMs) {
   if (meta.buildError) {
@@ -286,6 +291,11 @@ async function runOneScenario(browser, baseUrl, meta, timeoutMs) {
     );
     const mAfterMount = await getMetrics(cdp);
     recordPeak(mAfterMount);
+    // Only to check that the libraries show the same thing: the picture is taken between the measured phases.
+    if (screenshotDir) {
+      await page.evaluate(() => window.__COMP_BENCH__.present());
+      await page.screenshot({ path: path.join(screenshotDir, `${slugify(meta.id)}.png`) });
+    }
 
     // Phase 3: Stress workload with 200ms peak sampling
     let polling = false;
@@ -481,7 +491,7 @@ export async function runRuntimeBenchmarks({
   const selected =
     categoryFilter === 'all'
       ? RUNTIME_SCENARIOS
-      : RUNTIME_SCENARIOS.filter(s => s.category === categoryFilter || s.workload === categoryFilter || s.id.includes(categoryFilter));
+      : RUNTIME_SCENARIOS.filter(s => categoryFilter.split(',').some(f => s.category === f || s.workload === f || s.id.includes(f)));
 
   console.log(`\n=== Building ${selected.length} isolated production ESM scenario bundles ===`);
   const built = await buildAllScenarios(selected);

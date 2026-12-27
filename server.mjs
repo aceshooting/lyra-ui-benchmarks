@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { createViteConfig } from './vite.config.mjs';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
-const repoDir = path.resolve(rootDir, '../lyra-ui');
+const repoDir = path.resolve(process.env.LYRA_UI_REPO ?? path.join(rootDir, '../lyra-ui'));
 const requireFromRepo = createRequire(path.join(repoDir, 'package.json'));
 const { createServer } = await import(requireFromRepo.resolve('vite'));
 

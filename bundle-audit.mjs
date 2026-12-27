@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
-const repoDir = path.resolve(rootDir, '../lyra-ui');
+const repoDir = path.resolve(process.env.LYRA_UI_REPO ?? path.join(rootDir, '../lyra-ui'));
 const uiDir = path.join(repoDir, 'packages/lyra-ui');
 const uiPkg = JSON.parse(fs.readFileSync(path.join(uiDir, 'package.json'), 'utf8'));
 const fromUi = createRequire(path.join(uiDir, 'package.json'));

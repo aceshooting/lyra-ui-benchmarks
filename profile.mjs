@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { startHarnessServer } from './server.mjs';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
-const repoDir = path.resolve(rootDir, '../lyra-ui');
+const repoDir = path.resolve(process.env.LYRA_UI_REPO ?? path.join(rootDir, '../lyra-ui'));
 const requireFromRepo = createRequire(path.join(repoDir, 'package.json'));
 const pw = await import(requireFromRepo.resolve('playwright'));
 const chromium = pw.chromium ?? pw.default?.chromium;

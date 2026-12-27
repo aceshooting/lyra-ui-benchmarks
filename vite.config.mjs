@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { lyraMapWorkerPlugin } from '../lyra-ui/packages/lyra-map/src/vite.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
-const repoDir = path.resolve(rootDir, '../lyra-ui');
+const repoDir = path.resolve(process.env.LYRA_UI_REPO ?? path.join(rootDir, '../lyra-ui'));
+const { lyraMapWorkerPlugin } = await import(pathToFileURL(path.join(repoDir, 'packages/lyra-map/src/vite.mjs')).href);
 
 const WORKSPACE_PKGS = [
   ['@aceshooting/lyra-ui', path.join(repoDir, 'packages/lyra-ui')],
@@ -63,8 +63,14 @@ function buildExportsResolverPlugin() {
         if (target) {
           return path.resolve(dir, target);
         }
+        // An entry point that this version does not have yet: only the scenario that imports it fails.
+        return `\0missing:${source}`;
       }
       return null;
+    },
+    load(id) {
+      if (!id.startsWith('\0missing:')) return null;
+      return `throw new Error(${JSON.stringify(`${id.slice(9)} is not part of this version`)});`;
     },
   };
 }

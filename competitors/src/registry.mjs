@@ -5,7 +5,11 @@
  * measured with zero cross-library contamination.
  */
 
+import { COMPONENT_SCENARIOS } from './registry-components.mjs';
+
 export const RUNTIME_SCENARIOS = [
+  ...COMPONENT_SCENARIOS,
+
   /* =========================================================================
    * CATEGORY 1: CORE UI PRIMITIVES (buttons-500, inputs-200, dialog-churn)
    * ========================================================================= */
@@ -853,7 +857,7 @@ export const RUNTIME_SCENARIOS = [
           for (let i = 0; i < seriesList.length; i++) {
             const sp = document.createElement('lr-sparkline');
             sp.style.cssText = 'display:block;width:100%;height:28px;';
-            sp.appearance = 'gradient';
+            sp['fillStyle' in sp ? 'fillStyle' : 'appearance'] = 'gradient';
             sp.values = seriesList[i];
             els[i] = sp;
             frag.appendChild(sp);
@@ -1498,7 +1502,7 @@ export const RUNTIME_SCENARIOS = [
               await tbl.updateComplete;
             },
             async filterGrid(tbl, f) {
-              tbl.filterText = f ? f.value : '';
+              tbl['query' in tbl ? 'query' : 'filterText'] = f ? f.value : '';
               await tbl.updateComplete;
             },
           });

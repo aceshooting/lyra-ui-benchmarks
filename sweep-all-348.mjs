@@ -37,7 +37,7 @@ function hasFlag(flag) {
   return process.argv.includes(flag);
 }
 
-const repoDir = path.resolve(getArg('--repo', path.resolve(scriptDir, '../lyra-ui')));
+const repoDir = path.resolve(getArg('--repo', process.env.LYRA_UI_REPO ?? path.join(scriptDir, '../lyra-ui')));
 const outDir = path.resolve(getArg('--out-dir', path.join(scriptDir, 'results')));
 const workerCount = Math.max(1, Number(getArg('--workers', '10')) || 10);
 const filterSubstr = getArg('--filter', '');

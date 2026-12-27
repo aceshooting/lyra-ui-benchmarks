@@ -24,7 +24,7 @@ const arg = (flag, fallback) => {
   const at = process.argv.indexOf(flag);
   return at >= 0 && process.argv[at + 1] ? process.argv[at + 1] : fallback;
 };
-const repoDir = path.resolve(arg('--repo', path.join(here, '../lyra-ui')));
+const repoDir = path.resolve(arg('--repo', process.env.LYRA_UI_REPO ?? path.join(here, '../lyra-ui')));
 const outDir = path.resolve(arg('--out-dir', path.join(here, 'results/calls')));
 const workers = Math.max(1, Number(arg('--workers', '7')));
 const only = arg('--only', '').split(',').filter(Boolean);
