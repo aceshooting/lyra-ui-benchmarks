@@ -1003,7 +1003,8 @@ function makeTableScenario(id, { rowsCount }) {
       tbl.selectedRowKeys = new Set(rows.map(r => r.id));
       await tbl.updateComplete;
       await oneFrame();
-      const selectedCount = tbl.selectedRowKeys?.size ?? 0;
+      // A Set up to 38.x, a list since 39.0.0.
+      const selectedCount = tbl.selectedRowKeys?.size ?? tbl.selectedRowKeys?.length ?? 0;
       tbl.selectedRowKeys = new Set();
       await tbl.updateComplete;
       await oneFrame();

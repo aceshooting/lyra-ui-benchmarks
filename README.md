@@ -31,6 +31,9 @@ frame times).
 - **`bundle-audit.mjs`**: Per-entry minified raw, gzip-9, and brotli-11 size breakdown.
 - **`sweep-all-348.mjs`**: Automated mount/update/unmount/memory sweep across the full Lyra UI
   component catalog.
+- **`call-counts.mjs`**: Counts how often each function runs for one user action, for every
+  component, from a Lyra UI source checkout. It measures no time, so the counts do not depend on
+  machine speed; `--summarize` ranks repeated work by cause.
 
 ## Results for Lyra UI 38.4.0
 
