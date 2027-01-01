@@ -199,6 +199,11 @@ function startStaticServer() {
         res.end(renderBenchHtml(cssLinks));
         return;
       }
+      if (parsed.pathname === '/favicon.ico') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
       const rel = parsed.pathname.replace(/^\/+/, '');
       const full = path.resolve(DIST_DIR, rel);
       if (!full.startsWith(DIST_DIR) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {

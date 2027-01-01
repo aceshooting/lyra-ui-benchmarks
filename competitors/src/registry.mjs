@@ -6,6 +6,7 @@
  */
 
 import { COMPONENT_SCENARIOS } from './registry-components.mjs';
+import { TABLE_PAGE_SCENARIOS } from './registry-table-page.mjs';
 
 export const RUNTIME_SCENARIOS = [
   ...COMPONENT_SCENARIOS,
@@ -1269,7 +1270,7 @@ export const RUNTIME_SCENARIOS = [
         entryCode: `
           import { defineCustomElement } from '@revolist/revogrid/standalone/revo-grid.js';
           import { makeDataGridScenario } from './src/cat3-grids.js';
-          import { oneFrame, pauseMs } from './src/data.js';
+          import { oneFrame } from './src/data.js';
           defineCustomElement();
 
           export const scenario = makeDataGridScenario({
@@ -1286,8 +1287,8 @@ export const RUNTIME_SCENARIOS = [
               grid.columns = specs.map(([prop, name]) => ({ prop, name, size: 130, sortable: true, filter: true }));
               grid.source = rows;
               wrap.appendChild(grid);
-              await pauseMs(60);
-              await oneFrame();
+              // The grid draws its rows some frames after it is attached and reports no promise for it.
+              while (!grid.querySelector('.rgCell')) await oneFrame();
               ctx.mountMeta = { renderedRows: grid.querySelectorAll('.rgRow').length };
               return grid;
             },
@@ -1914,4 +1915,7 @@ export const RUNTIME_SCENARIOS = [
       });
     `,
   },
+
+  // Shown after the virtual grids of the same category.
+  ...TABLE_PAGE_SCENARIOS,
 ];

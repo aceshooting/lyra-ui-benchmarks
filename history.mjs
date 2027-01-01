@@ -4,11 +4,15 @@
  *
  *   node history.mjs record --version 38.4.0 --commit <sha> --date 2026-12-25 \
  *     [--sweep a.json,b.json,c.json] [--competitors c.json] [--stress a.json,b.json,c.json] \
- *     [--sizes component-integration.json] [--note "..."]
+ *     [--sizes sizes.json] [--note "..."] [--machine B]
  *   node history.mjs render
  *
  * Every recorded number is [median, lowest, highest] over the runs given, so a difference between two
  * versions can be compared with the spread of the runs themselves.
+ *
+ * Times from different machines say nothing about a release, so versions are compared only within one
+ * machine. Without --machine an entry belongs to machine A and is stored as <version>.json; another machine
+ * is stored beside it as <version>-<machine>.json, so a version can be measured on both.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,13 +41,15 @@ export const METRICS = {
   heapKiB: { label: 'Memory, each (KiB)', floor: 8, read: (r) => r.burst?.heapKiBPerInstance },
   nodes: { label: 'DOM nodes, each', floor: 5, read: (r) => r.burst?.nodesPerInstance },
   listeners: { label: 'Listeners, each', floor: 3, read: (r) => r.burst?.listenersPerInstance },
-  gzipKiB: { label: 'Size alone, gzip (KiB)', floor: 1 },
+  initialGzipKiB: { label: 'Initial download alone, gzip (KiB)', floor: 1 },
+  gzipKiB: { label: 'Size alone with all on-demand parts, gzip (KiB)', floor: 1 },
   stressMs: { label: 'Stress time (ms)', floor: 15, read: (r) => r.stressMs },
   cpuMs: { label: 'Main-thread CPU (ms)', floor: 15, read: (r) => r.taskDurationMs },
   peakHeapMb: { label: 'Peak memory (MB)', floor: 2, read: (r) => r.heapPeakMb },
   peakNodes: { label: 'Peak DOM nodes', floor: 200, read: (r) => r.nodesPeak },
 };
 const COMPONENT_METRICS = ['firstRenderMs', 'mountMs', 'updateMs', 'mountLayouts', 'updateLayouts', 'updateStyles', 'heapKiB', 'nodes', 'listeners'];
+const SIZE_METRICS = ['initialGzipKiB', 'gzipKiB'];
 const UPDATE_METRICS = new Set(['updateMs', 'updateLayouts', 'updateStyles']);
 const SCENARIO_METRICS = ['stressMs', 'cpuMs', 'peakHeapMb', 'peakNodes'];
 
@@ -73,7 +79,9 @@ function record(options) {
   const list = (name) => (options[name] ? options[name].split(',') : []);
   if (!/^\d+\.\d+\.\d+$/.test(options.version ?? '')) throw new Error('--version must be an exact version');
   if (!/^[0-9a-f]{40}$/.test(options.commit ?? '')) throw new Error('--commit must be a full commit hash');
-  const entry = { version: options.version, commit: options.commit, date: options.date, ...(options.note ? { note: options.note } : {}) };
+  if (!/^[A-Z]$/.test(options.machine ?? 'A')) throw new Error('--machine must be one capital letter');
+  const machine = options.machine ?? 'A';
+  const entry = { version: options.version, ...(machine === 'A' ? {} : { machine }), commit: options.commit, date: options.date, ...(options.note ? { note: options.note } : {}) };
   if (options.sweep) {
     entry.sweepRuns = list('sweep').length;
     entry.components = collect(list('sweep'), (data) => data.results, (row) => row.tag, COMPONENT_METRICS);
@@ -86,13 +94,15 @@ function record(options) {
   if (options.sizes) {
     const { components } = JSON.parse(fs.readFileSync(options.sizes, 'utf8'));
     const rows = Array.isArray(components) ? components : Object.entries(components).map(([tag, row]) => ({ tag, ...row }));
-    entry.gzipKiB = Object.fromEntries(rows.map((row) => [row.tag, row.gzip?.bytes]).filter(([, bytes]) => bytes).map(([tag, bytes]) => [tag, round(bytes / 1024)]));
+    const sizesOf = (key) => Object.fromEntries(rows.map((row) => [row.tag, row[key]?.bytes]).filter(([, bytes]) => bytes).sort(([a], [b]) => (a < b ? -1 : 1)).map(([tag, bytes]) => [tag, round(bytes / 1024)]));
+    entry.gzipKiB = sizesOf('gzip');
+    if (rows.some((row) => row.initialGzip)) entry.initialGzipKiB = sizesOf('initialGzip');
   }
   if (options.stress) entry.stress = collect(list('stress'), (data) => data.scenarios, (row) => row.id, SCENARIO_METRICS);
   if (options.competitors) {
     const data = JSON.parse(fs.readFileSync(options.competitors, 'utf8'));
-    const { cpus, totalMemGb, nodeVersion, browserVersion, graphics, renderer } = data.environment;
-    entry.environment = { cpus, totalMemGb, nodeVersion, browserVersion, graphics, renderer };
+    const { cpuModel, cpus, usableCpus, totalMemGb, nodeVersion, browserVersion, graphics, renderer } = data.environment;
+    entry.environment = { cpuModel, cpus, usableCpus, totalMemGb, nodeVersion, browserVersion, graphics, renderer };
     entry.competitorRuns = data.runs;
     entry.libraries = data.versions;
     entry.competitors = Object.fromEntries(data.scenarios.filter((row) => !row.timedOut).map((row) => [
@@ -100,48 +110,61 @@ function record(options) {
       Object.fromEntries(SCENARIO_METRICS.map((metric) => [metric, METRICS[metric].read(row)]).filter(([, value]) => Number.isFinite(value))),
     ]));
     entry.bundlesGzipKiB = Object.fromEntries(data.bundles.map((row) => [row.id, round(row.total.gzipBytes / 1024)]));
+    entry.bundlesInitialGzipKiB = Object.fromEntries(data.bundles.map((row) => [row.id, round(row.initial.gzipBytes / 1024)]));
   }
   fs.mkdirSync(historyDir, { recursive: true });
-  fs.writeFileSync(path.join(historyDir, `${entry.version}.json`), `${JSON.stringify(entry)}\n`);
+  fs.writeFileSync(path.join(historyDir, `${entry.version}${machine === 'A' ? '' : `-${machine}`}.json`), `${JSON.stringify(entry)}\n`);
   console.log(`Recorded ${entry.version}: ${Object.keys(entry.components ?? {}).length} components, ${Object.keys(entry.competitors ?? {}).length} competitor scenarios, ${Object.keys(entry.stress ?? {}).length} stress workloads.`);
 }
 
-const byVersion = (a, b) => a.version.localeCompare(b.version, 'en', { numeric: true });
+const machineOf = (entry) => entry.machine ?? 'A';
+const byVersion = (a, b) => machineOf(a).localeCompare(machineOf(b)) || a.version.localeCompare(b.version, 'en', { numeric: true });
+const describe = ({ cpuModel, cpus, usableCpus, totalMemGb, browserVersion, graphics, renderer }) =>
+  [cpuModel, usableCpus && usableCpus !== cpus ? `${usableCpus} of ${cpus} threads` : `${cpus} threads`, `${totalMemGb} GiB memory`, `Chromium ${browserVersion}`, `${graphics} graphics in the competitor workloads (${renderer})`].filter(Boolean).join(', ');
 const table = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map((_, index) => (index ? '---:' : '---')).join('|')}|`, ...rows.map((row) => `| ${row.join(' | ')} |`), ''].join('\n');
 const middle = (values) => spread(values)?.[0];
 const cell = (value) => (value === undefined || value === null ? 'not measured' : String(value));
 
 export function render(entries) {
   const versions = [...entries].sort(byVersion);
+  const machines = [...new Set(versions.map(machineOf))];
+  const name = (entry) => (machines.length > 1 ? `${entry.version} (${machineOf(entry)})` : entry.version);
   const out = ['# Benchmark history', '', 'Generated by `node history.mjs render` from `history/*.json`. Lower is better everywhere.', '',
     'A change counts as better or worse only when the median moved by at least 10%, by more than a fixed floor for that',
     'metric, and the runs of the two versions do not overlap at all. Everything else is treated as noise.', '',
+    ...(machines.length > 1 ? ['The letter after a version is the machine. Compare times only between columns with the same letter.', '',
+      ...machines.map((machine) => { const known = versions.findLast((entry) => machineOf(entry) === machine && entry.environment); return `- **${machine}**: ${known ? describe(known.environment) : 'not recorded'}`; }), ''] : []),
     '## All components', ''];
   const swept = versions.filter((entry) => entry.components);
-  out.push(table(['Median component', ...swept.map((entry) => entry.version)], [
+  out.push(table(['Median component', ...swept.map(name)], [
     ['Components measured', ...swept.map((entry) => Object.keys(entry.components).length)],
     ['Sweep runs', ...swept.map((entry) => entry.sweepRuns)],
     ['Confirmed memory leaks', ...swept.map((entry) => entry.confirmedLeaks)],
     ...COMPONENT_METRICS.map((metric) => [METRICS[metric].label, ...swept.map((entry) => cell(middle(Object.values(entry.components).map((row) => row[metric]?.[0]))))]),
-    [METRICS.gzipKiB.label, ...swept.map((entry) => cell(entry.gzipKiB && middle(Object.values(entry.gzipKiB))))],
+    ...SIZE_METRICS.map((metric) => [METRICS[metric].label, ...swept.map((entry) => cell(entry[metric] && middle(Object.values(entry[metric]))))]),
   ]));
-  for (let index = versions.length - 1; index > 0; index -= 1) out.push(...compare(versions[index - 1], versions[index]));
+  out.push('The initial download is the entry and everything it imports statically. Parts that a component requests later,',
+    'some of them as soon as it is shown, count only in the size with all on-demand parts. Optional peers count in neither.', '');
+  for (let index = versions.length - 1; index > 0; index -= 1) if (machineOf(versions[index - 1]) === machineOf(versions[index])) out.push(...compare(versions[index - 1], versions[index]));
   const compared = versions.filter((entry) => entry.competitors);
   if (compared.length) {
     out.push('## Lyra UI in the competitor workloads', '', 'Stress time in ms, with main-thread CPU time in parentheses. Every library is in `history/*.json`.', '');
     const ids = [...new Set(compared.flatMap((entry) => Object.keys(entry.competitors)))].filter((id) => id.includes('/lyra')).sort();
-    out.push(table(['Workload', ...compared.map((entry) => entry.version)], ids.map((id) => [`\`${id}\``, ...compared.map((entry) => { const row = entry.competitors[id]; return row ? `${row.stressMs} (${row.cpuMs})` : 'not measured'; })])));
-    out.push('## Lyra UI bundles, gzip KiB', '');
-    const bundles = [...new Set(compared.flatMap((entry) => Object.keys(entry.bundlesGzipKiB)))].filter((id) => id.includes('/lyra')).sort();
-    out.push(table(['Bundle', ...compared.map((entry) => entry.version)], bundles.map((id) => [`\`${id}\``, ...compared.map((entry) => cell(entry.bundlesGzipKiB[id]))])));
+    out.push(table(['Workload', ...compared.map(name)], ids.map((id) => [`\`${id}\``, ...compared.map((entry) => { const row = entry.competitors[id]; return row ? `${row.stressMs} (${row.cpuMs})` : 'not measured'; })])));
+    for (const [key, title] of [['bundlesInitialGzipKiB', 'initial download'], ['bundlesGzipKiB', 'with all on-demand parts']]) {
+      out.push(`## Lyra UI bundles, ${title}, gzip KiB`, '');
+      const measured = compared.filter((entry) => entry[key]);
+      const bundles = [...new Set(measured.flatMap((entry) => Object.keys(entry[key])))].filter((id) => id.includes('/lyra')).sort();
+      out.push(table(['Bundle', ...measured.map(name)], bundles.map((id) => [`\`${id}\``, ...measured.map((entry) => cell(entry[key][id]))])));
+    }
   }
   const stressed = versions.filter((entry) => entry.stress);
   if (stressed.length) {
     out.push('## Stress workloads (10k to 100k rows)', '', 'Stress time in ms.', '');
     const ids = [...new Set(stressed.flatMap((entry) => Object.keys(entry.stress)))].sort();
-    out.push(table(['Workload', ...stressed.map((entry) => entry.version)], ids.map((id) => [`\`${id}\``, ...stressed.map((entry) => cell(entry.stress[id]?.stressMs?.[0]))])));
+    out.push(table(['Workload', ...stressed.map(name)], ids.map((id) => [`\`${id}\``, ...stressed.map((entry) => cell(entry.stress[id]?.stressMs?.[0]))])));
   }
-  out.push('## Measured releases', '', ...versions.map((entry) => `- **${entry.version}** (${entry.date}, \`${entry.commit.slice(0, 9)}\`)${entry.note ? `: ${entry.note}` : ''}`), '');
+  out.push('## Measured releases', '', ...versions.map((entry) => `- **${name(entry)}** (${entry.date}, \`${entry.commit.slice(0, 9)}\`)${entry.note ? `: ${entry.note}` : ''}`), '');
   return out.join('\n');
 }
 
@@ -156,13 +179,13 @@ export function changes(before, after) {
   const add = (group, name, metric, from, to) => { const result = verdict(metric, from, to); if (result) found.push({ group, name, metric, result, from: from[0], to: to[0] }); };
   for (const group of ['components', 'stress']) for (const [name, row] of Object.entries(after[group] ?? {}))
     for (const metric of Object.keys(row)) if (group !== 'components' || !UPDATE_METRICS.has(metric) || sameUpdates(before, after, name)) add(group, name, metric, before[group]?.[name]?.[metric], row[metric]);
-  for (const [name, size] of Object.entries(after.gzipKiB ?? {})) { const old = before.gzipKiB?.[name]; if (old) add('size', name, 'gzipKiB', [old, old, old], [size, size, size]); }
+  for (const metric of SIZE_METRICS) for (const [name, size] of Object.entries(after[metric] ?? {})) { const old = before[metric]?.[name]; if (old) add('size', name, metric, [old, old, old], [size, size, size]); }
   return found.sort((a, b) => Math.abs(Math.log((b.to + 1) / (b.from + 1))) - Math.abs(Math.log((a.to + 1) / (a.from + 1))));
 }
 
 function compare(before, after) {
   const comparable = (before.sweepRuns ?? 0) > 1 && (after.sweepRuns ?? 0) > 1;
-  const out = [`## ${before.version} to ${after.version}`, ''];
+  const out = [`## ${before.version} to ${after.version}${after.machine ? ` (machine ${after.machine})` : ''}`, ''];
   if (!comparable) return [...out, 'Fewer than two component sweeps in one of the versions, so single components are not compared.', ''];
   const found = changes(before, after);
   const differing = Object.keys(after.components).filter((tag) => before.components[tag] && !sameUpdates(before, after, tag));
@@ -170,6 +193,7 @@ function compare(before, after) {
   for (const [result, title] of [['worse', 'Worse'], ['better', 'Better']]) {
     const rows = found.filter((item) => item.result === result);
     out.push(`**${title}: ${rows.length}**${rows.length > 40 ? ' (largest 40 shown)' : ''}`, '');
+    if (rows.length > 40) out.push(`By metric: ${[...Map.groupBy(rows, (item) => METRICS[item.metric].label)].sort(([, x], [, y]) => y.length - x.length).map(([label, items]) => `${label} ${items.length}`).join('; ')}.`, '');
     if (rows.length) out.push(table(['Component or workload', 'Metric', before.version, after.version], rows.slice(0, 40).map((item) => [`\`${item.name}\``, METRICS[item.metric].label, item.from, item.to])));
   }
   return out;

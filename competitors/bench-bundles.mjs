@@ -9,6 +9,7 @@ import {
   createWorkspaceResolverPlugin,
   kb,
   loadEsbuild,
+  measureInitialJs,
   readInstalledVersions,
   sumSizes,
   zeroSizes,
@@ -42,25 +43,6 @@ async function measureCssFiles(cssPaths) {
   return compressSizes(res.outputFiles[0].contents);
 }
 
-/** Gzip/brotli of the entry chunk plus every chunk it imports statically: what loads before any lazy part. */
-async function measureInitialJs(options) {
-  const res = await esbuild.build({ ...options, splitting: true, outdir: path.join(COMP_DIR, '.initial') });
-  const outputs = res.metafile.outputs;
-  const contents = new Map(res.outputFiles.map(file => [path.resolve(file.path), file.contents]));
-  const entry = Object.keys(outputs).find(key => outputs[key].entryPoint?.endsWith(options.stdin.sourcefile));
-  if (!entry) throw new Error(`No initial chunk found for ${options.stdin.sourcefile}`);
-  const initial = new Set([entry]);
-  // A Set visits entries added while it is iterated, so this walks the whole static import graph.
-  for (const key of initial) {
-    for (const { path: imported, kind } of outputs[key].imports) {
-      if (kind === 'import-statement' && outputs[imported]) initial.add(imported);
-    }
-  }
-  let total = zeroSizes();
-  for (const key of initial) total = sumSizes(total, compressSizes(contents.get(path.resolve(key))));
-  return total;
-}
-
 async function measureJsEntry(spec) {
   const externals = [...NODE_BUILTINS, ...(spec.external ?? [])];
   const options = {
@@ -84,7 +66,7 @@ async function measureJsEntry(spec) {
     plugins: [createWorkspaceResolverPlugin(externals)],
     logLevel: 'silent',
   };
-  const [res, initialJs] = await Promise.all([esbuild.build(options), measureInitialJs(options)]);
+  const [res, initialJs] = await Promise.all([esbuild.build(options), measureInitialJs(esbuild, options).then(({ sizes }) => sizes)]);
 
   const codeBuf = res.outputFiles[0].contents;
   const js = compressSizes(codeBuf);

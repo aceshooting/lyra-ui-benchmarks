@@ -35,3 +35,18 @@ test('update cost is compared only where both versions changed the same properti
   assert.match(render([before, after]), /property changes of 1 components are not compared/);
   assert.equal(changes(before, entry('1.1.0', 200, ['label'])).length, 2);
 });
+
+test('versions are compared only within one machine', () => {
+  const entry = (version, layouts, machine) => ({ version, ...(machine ? { machine } : {}), commit: 'a'.repeat(40), date: '2026-01-01', sweepRuns: 3, confirmedLeaks: 0, components: { 'lr-x': { updateLayouts: [layouts, layouts, layouts] } } });
+  const text = render([entry('1.1.0', 300, 'B'), entry('1.2.0', 100, 'B'), entry('1.0.0', 100), entry('1.1.0', 100)]);
+  assert.match(text, /\| Median component \| 1\.0\.0 \(A\) \| 1\.1\.0 \(A\) \| 1\.1\.0 \(B\) \| 1\.2\.0 \(B\) \|/);
+  assert.match(text, /## 1\.1\.0 to 1\.2\.0 \(machine B\)/);
+  assert.match(text, /\| `lr-x` \| Layouts, property changes \| 300 \| 100 \|/);
+  assert.equal(text.match(/^## 1\./gm).length, 2, 'no comparison between the machines');
+});
+
+test('the initial download and the size with on-demand parts are compared separately', () => {
+  const entry = (version, gzipKiB, initialGzipKiB) => ({ version, commit: 'a'.repeat(40), date: '2026-01-01', sweepRuns: 3, confirmedLeaks: 0, components: {}, gzipKiB: { 'lr-x': gzipKiB }, ...(initialGzipKiB ? { initialGzipKiB: { 'lr-x': initialGzipKiB } } : {}) });
+  assert.deepEqual(changes(entry('1.0.0', 50, 40), entry('1.1.0', 60, 30)).map(({ metric, result }) => [metric, result]), [['initialGzipKiB', 'better'], ['gzipKiB', 'worse']]);
+  assert.deepEqual(changes(entry('1.0.0', 50), entry('1.1.0', 60, 30)).map(({ metric }) => metric), ['gzipKiB'], 'not measured before');
+});

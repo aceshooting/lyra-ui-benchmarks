@@ -82,6 +82,36 @@ export function zeroSizes() {
   return { rawBytes: 0, gzipBytes: 0, brotliBytes: 0 };
 }
 
+/**
+ * What loads before any on-demand part: the entry chunk plus every chunk it imports statically, each
+ * compressed alone as a server sends it. `options` has `stdin` or one file in `entryPoints`.
+ * `modules` is the minified size of each source module in those chunks.
+ */
+export async function measureInitialJs(esbuild, options) {
+  const res = await esbuild.build({ ...options, write: false, metafile: true, splitting: true, outdir: path.join(COMP_DIR, '.initial') });
+  const outputs = res.metafile.outputs;
+  const contents = new Map(res.outputFiles.map(file => [path.resolve(file.path), file.contents]));
+  const source = options.stdin?.sourcefile ?? options.entryPoints[0];
+  // An entry point file is named relative to the working directory, as esbuild does it; dynamic imports are entry points too.
+  const isEntry = name => name && (options.stdin ? name.endsWith(source) : path.resolve(name) === path.resolve(source));
+  const entry = Object.keys(outputs).find(key => isEntry(outputs[key].entryPoint));
+  if (!entry) throw new Error(`No initial chunk found for ${source}`);
+  const initial = new Set([entry]);
+  // A Set visits entries added while it is iterated, so this walks the whole static import graph.
+  for (const key of initial) {
+    for (const { path: imported, kind } of outputs[key].imports) {
+      if (kind === 'import-statement' && outputs[imported]) initial.add(imported);
+    }
+  }
+  let sizes = zeroSizes();
+  const modules = {};
+  for (const key of initial) {
+    sizes = sumSizes(sizes, compressSizes(contents.get(path.resolve(key))));
+    for (const [name, { bytesInOutput }] of Object.entries(outputs[key].inputs)) modules[name] = (modules[name] ?? 0) + bytesInOutput;
+  }
+  return { sizes, modules, chunks: initial.size };
+}
+
 function extractTarget(value) {
   if (typeof value === 'string') return value;
   if (value && typeof value === 'object') {
