@@ -124,6 +124,10 @@ are compared only on the same one:
 
 The first numbers of 38.4.0 stay in `history/38.4.0.json`; the new ones are in `history/38.4.0-B.json`.
 
+The component sweep runs the 20 rounds of property changes once untimed and waits for the content before
+it times them, with the same `streamingRender` mode in every release. The entries up to 39.0.1 were
+recorded without that pass, so their property changes are not compared with later ones.
+
 Add a release with three component sweeps, three stress runs and one competitor run. Measure the
 previous release again when the machine changes; `--machine` names it:
 

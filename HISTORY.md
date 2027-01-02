@@ -36,29 +36,28 @@ some of them as soon as it is shown, count only in the size with all on-demand p
 
 The property changes of 72 components are not compared, because the two runs changed different properties: `lr-action-bar`, `lr-artifact-panel`, `lr-audio-waveform`, `lr-barcode`, `lr-budget-meter`, `lr-calendar`, `lr-category-bar`, `lr-chat-message`, `lr-chord`, `lr-choropleth`, `lr-code-block`, `lr-code-block-core`, `lr-comment-thread`, `lr-commit-card`, `lr-country-picker`, `lr-currency-picker`, `lr-data-grid`, `lr-date-time-input`, `lr-diagram-viewer`, `lr-diff-view`, `lr-document-library`, `lr-document-viewer`, `lr-drawer`, `lr-drilldown-panel`, `lr-drop-zone`, `lr-embedding-explorer`, `lr-entity-card`, `lr-entity-dossier`, `lr-env-list`, `lr-eval-dataset`, `lr-file-tree`, `lr-flame-graph`, `lr-gauge`, `lr-generation-metrics`, `lr-graph-query-builder`, `lr-help`, `lr-input`, `lr-json-viewer`, `lr-kanban`, `lr-knowledge-graph-explorer`, `lr-model-select`, `lr-native-time-input`, `lr-number-input`, `lr-openapi-viewer`, `lr-page`, `lr-pivot-table`, `lr-pptx-viewer`, `lr-prompt-studio`, `lr-recurrence-input`, `lr-sankey`, `lr-section-nav`, `lr-sheet`, `lr-stack-trace`, `lr-streaming-text`, `lr-streaming-text-core`, `lr-subagent-panel`, `lr-tab-group`, `lr-table`, `lr-terminal`, `lr-tile-map`, `lr-tool-approval-dialog`, `lr-tool-param-form`, `lr-tool-select-dialog`, `lr-transfer-list`, `lr-transfer-manager`, `lr-tree`, `lr-treemap`, `lr-unit-picker`, `lr-virtual-list`, `lr-voice-picker`, `lr-waterfall-chart`, `lr-xml-viewer`.
 
-**Worse: 600** (largest 40 shown)
+Also not compared, property changes only:
 
-By metric: Size alone with all on-demand parts, gzip (KiB) 354; Initial download alone, gzip (KiB) 105; Listeners, each 37; First render (ms) 25; Memory, each (KiB) 25; 20 rounds of property changes (ms) 13; DOM nodes, each 13; Mount, each (ms) 6; Style recalculations, property changes 4; Peak DOM nodes 4; Peak memory (MB) 4; Layouts, property changes 3; Layouts, mount 3; Stress time (ms) 2; Main-thread CPU (ms) 2.
+- `lr-box-plot`: 38.4.0 had not drawn its chart when the rounds began. Measured again on another machine with drawn charts: 73 ms in 38.4.0, 70 ms in 39.0.4.
+- `lr-markdown`: 38.4.0 had not loaded its parser when the rounds began, and 39.0 changed the default of `streaming-render` from `plain` to `progressive`, which formats the text while it streams. Measured again on another machine with loaded content and the same mode in both versions, 38.4.0 and 39.0.4 need the same CPU time (175 ms in `progressive`).
+- `lr-markdown-core`: the same two reasons as `lr-markdown`.
+
+**Worse: 593** (largest 40 shown)
+
+By metric: Size alone with all on-demand parts, gzip (KiB) 354; Initial download alone, gzip (KiB) 105; Listeners, each 37; First render (ms) 25; Memory, each (KiB) 25; DOM nodes, each 13; 20 rounds of property changes (ms) 10; Mount, each (ms) 6; Peak DOM nodes 4; Peak memory (MB) 4; Style recalculations, property changes 3; Layouts, mount 3; Stress time (ms) 2; Main-thread CPU (ms) 2.
 
 | Component or workload | Metric | 38.4.0 | 39.0.1 |
 |---|---:|---:|---:|
-| `lr-box-plot` | Style recalculations, property changes | 0 | 81 |
-| `lr-box-plot` | Layouts, property changes | 0 | 26 |
 | `lr-permission-grant` | 20 rounds of property changes (ms) | 19.3 | 291.4 |
 | `lr-carousel` | Style recalculations, property changes | 1 | 27 |
-| `lr-box-plot` | 20 rounds of property changes (ms) | 5.7 | 56.3 |
 | `lr-box-plot` | Layouts, mount | 1 | 11 |
 | `lr-diagram-viewer` | Layouts, mount | 1 | 11 |
 | `lr-box-plot` | DOM nodes, each | 18.1 | 108.3 |
 | `lr-image-editor` | Listeners, each | 3.4 | 23 |
-| `lr-markdown-core` | 20 rounds of property changes (ms) | 44.7 | 216.2 |
-| `lr-markdown` | 20 rounds of property changes (ms) | 45.2 | 217.8 |
 | `lr-pdf-viewer` | 20 rounds of property changes (ms) | 16.9 | 76 |
 | `lr-color-picker` | Style recalculations, property changes | 11 | 49 |
 | `lr-agent-eval-dashboard` | Listeners, each | 1.5 | 9 |
 | `lr-navigation-menu` | Style recalculations, property changes | 26 | 101 |
-| `lr-markdown` | Layouts, property changes | 1 | 6 |
-| `lr-markdown-core` | Layouts, property changes | 1 | 6 |
 | `lr-message-parts` | First render (ms) | 13.3 | 40.1 |
 | `lr-agent-run` | First render (ms) | 22 | 62.1 |
 | `lr-style-panel` | First render (ms) | 71.9 | 179.3 |
@@ -82,6 +81,13 @@ By metric: Size alone with all on-demand parts, gzip (KiB) 354; Initial download
 | `lr-geojson-viewer` | First render (ms) | 11 | 21.5 |
 | `lr-chart` | First render (ms) | 45.4 | 85.6 |
 | `lr-realtime-session` | Memory, each (KiB) | 86 | 159.47 |
+| `lr-chat-composer` | Size alone with all on-demand parts, gzip (KiB) | 50.5 | 92.5 |
+| `lr-grounding-summary` | First render (ms) | 20.1 | 37.3 |
+| `lr-pptx-viewer` | Listeners, each | 3.5 | 7 |
+| `lr-scatter-chart` | First render (ms) | 42.3 | 74.8 |
+| `lr-bar-chart` | First render (ms) | 61.2 | 105.5 |
+| `lr-carousel` | 20 rounds of property changes (ms) | 15.9 | 27.5 |
+| `lr-line-chart` | First render (ms) | 43.9 | 74 |
 
 **Better: 267** (largest 40 shown)
 
@@ -129,6 +135,11 @@ By metric: Layouts, mount 31; Initial download alone, gzip (KiB) 31; Style recal
 | `lr-tool-result-dialog` | DOM nodes, each | 83.1 | 5.1 |
 | `lr-tool-select-dialog` | Listeners, each | 23.5 | 1 |
 | `lr-calendar` | Listeners, each | 89 | 7 |
+
+**Explanations**
+
+- `lr-permission-grant`: the increase is real and intended. A changed `label` or `description` is a different request, so its three buttons are replaced and a press begun on the old request cannot approve the new one. The rounds change these texts on 50 panels at once; changing only `disabled` costs the same as before.
+- `lr-transfer-manager`: most of the added on-demand size is `lr-pagination` with its number field, which is requested only with `with-pagination` and more than one page of transfers.
 
 ## 38.3.0 to 38.4.0
 
@@ -367,4 +378,4 @@ Stress time in ms.
 - **38.3.0 (A)** (2026-12-24, `47a24bb35`)
 - **38.4.0 (A)** (2026-12-25, `3e880159b`)
 - **38.4.0 (B)** (2026-12-25, `3e880159b`): measured again on machine B in the same session as 39.0.1, in alternating order; only the Lyra UI rows of the competitor workloads. Production mode. GPU rendering in the competitor workloads, software rendering (SwiftShader) in the component sweeps and the stress workloads.
-- **39.0.1 (B)** (2026-12-31, `9fc367309`): Production mode. GPU rendering in the competitor workloads, software rendering (SwiftShader) in the component sweeps and the stress workloads. Not comparable in the component sweep: the property changes of `lr-markdown`, `lr-markdown-core` and `lr-box-plot`, because 38.4.0 had not drawn its content yet when they began.
+- **39.0.1 (B)** (2026-12-31, `9fc367309`): Production mode. GPU rendering in the competitor workloads, software rendering (SwiftShader) in the component sweeps and the stress workloads.

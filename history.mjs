@@ -4,7 +4,7 @@
  *
  *   node history.mjs record --version 38.4.0 --commit <sha> --date 2026-12-25 \
  *     [--sweep a.json,b.json,c.json] [--competitors c.json] [--stress a.json,b.json,c.json] \
- *     [--sizes sizes.json] [--note "..."] [--machine B]
+ *     [--sizes sizes.json] [--note "..."] [--machine B] [--annotations notes.json]
  *   node history.mjs render
  *
  * Every recorded number is [median, lowest, highest] over the runs given, so a difference between two
@@ -13,6 +13,9 @@
  * Times from different machines say nothing about a release, so versions are compared only within one
  * machine. Without --machine an entry belongs to machine A and is stored as <version>.json; another machine
  * is stored beside it as <version>-<machine>.json, so a version can be measured on both.
+ *
+ * notes.json explains a comparison with the version before: `updatesNotComparable` (component to reason)
+ * leaves the property changes of a component out, `explanations` (component to text) is printed below the tables.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -89,7 +92,14 @@ function record(options) {
     entry.updatedProperties = Object.fromEntries(
       JSON.parse(fs.readFileSync(list('sweep')[0], 'utf8')).results.filter((row) => row.stress?.appliedProps).map((row) => [row.tag, row.stress.appliedProps]),
     );
+    // 'warm': the rounds ran once untimed before. Without it the first rounds include loading.
+    const method = JSON.parse(fs.readFileSync(list('sweep')[0], 'utf8')).results.find((row) => row.stress)?.stress.method;
+    if (method) entry.updateMethod = method;
     entry.confirmedLeaks = Math.max(...list('sweep').map((file) => JSON.parse(fs.readFileSync(file, 'utf8')).summary.confirmedLeaksCount));
+  }
+  if (options.annotations) {
+    const { updatesNotComparable, explanations } = JSON.parse(fs.readFileSync(options.annotations, 'utf8'));
+    Object.assign(entry, { updatesNotComparable, explanations });
   }
   if (options.sizes) {
     const { components } = JSON.parse(fs.readFileSync(options.sizes, 'utf8'));
@@ -168,17 +178,23 @@ export function render(entries) {
   return out.join('\n');
 }
 
+/** Whether both versions timed the property changes the same way. */
+export const sameUpdateMethod = (before, after) => before.updateMethod === after.updateMethod;
+
 /** False when both versions recorded which properties they changed and the lists differ. */
 export function sameUpdates(before, after, tag) {
   const [from, to] = [before.updatedProperties?.[tag], after.updatedProperties?.[tag]];
   return !from || !to || JSON.stringify(from) === JSON.stringify(to);
 }
 
+const comparableUpdates = (before, after, tag) =>
+  sameUpdateMethod(before, after) && sameUpdates(before, after, tag) && !after.updatesNotComparable?.[tag];
+
 export function changes(before, after) {
   const found = [];
   const add = (group, name, metric, from, to) => { const result = verdict(metric, from, to); if (result) found.push({ group, name, metric, result, from: from[0], to: to[0] }); };
   for (const group of ['components', 'stress']) for (const [name, row] of Object.entries(after[group] ?? {}))
-    for (const metric of Object.keys(row)) if (group !== 'components' || !UPDATE_METRICS.has(metric) || sameUpdates(before, after, name)) add(group, name, metric, before[group]?.[name]?.[metric], row[metric]);
+    for (const metric of Object.keys(row)) if (group !== 'components' || !UPDATE_METRICS.has(metric) || comparableUpdates(before, after, name)) add(group, name, metric, before[group]?.[name]?.[metric], row[metric]);
   for (const metric of SIZE_METRICS) for (const [name, size] of Object.entries(after[metric] ?? {})) { const old = before[metric]?.[name]; if (old) add('size', name, metric, [old, old, old], [size, size, size]); }
   return found.sort((a, b) => Math.abs(Math.log((b.to + 1) / (b.from + 1))) - Math.abs(Math.log((a.to + 1) / (a.from + 1))));
 }
@@ -190,12 +206,17 @@ function compare(before, after) {
   const found = changes(before, after);
   const differing = Object.keys(after.components).filter((tag) => before.components[tag] && !sameUpdates(before, after, tag));
   if (differing.length) out.push(`The property changes of ${differing.length} components are not compared, because the two runs changed different properties: ${differing.map((tag) => `\`${tag}\``).join(', ')}.`, '');
+  if (!sameUpdateMethod(before, after)) out.push('The property changes of all components are not compared, because only one of the two versions ran them once untimed before the measurement.', '');
+  const excluded = Object.entries(after.updatesNotComparable ?? {});
+  if (excluded.length) out.push('Also not compared, property changes only:', '', ...excluded.map(([tag, reason]) => `- \`${tag}\`: ${reason}`), '');
   for (const [result, title] of [['worse', 'Worse'], ['better', 'Better']]) {
     const rows = found.filter((item) => item.result === result);
     out.push(`**${title}: ${rows.length}**${rows.length > 40 ? ' (largest 40 shown)' : ''}`, '');
     if (rows.length > 40) out.push(`By metric: ${[...Map.groupBy(rows, (item) => METRICS[item.metric].label)].sort(([, x], [, y]) => y.length - x.length).map(([label, items]) => `${label} ${items.length}`).join('; ')}.`, '');
     if (rows.length) out.push(table(['Component or workload', 'Metric', before.version, after.version], rows.slice(0, 40).map((item) => [`\`${item.name}\``, METRICS[item.metric].label, item.from, item.to])));
   }
+  const explained = Object.entries(after.explanations ?? {});
+  if (explained.length) out.push('**Explanations**', '', ...explained.map(([tag, text]) => `- \`${tag}\`: ${text}`), '');
   return out;
 }
 

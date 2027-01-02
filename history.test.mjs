@@ -50,3 +50,15 @@ test('the initial download and the size with on-demand parts are compared separa
   assert.deepEqual(changes(entry('1.0.0', 50, 40), entry('1.1.0', 60, 30)).map(({ metric, result }) => [metric, result]), [['initialGzipKiB', 'better'], ['gzipKiB', 'worse']]);
   assert.deepEqual(changes(entry('1.0.0', 50), entry('1.1.0', 60, 30)).map(({ metric }) => metric), ['gzipKiB'], 'not measured before');
 });
+
+test('update cost is not compared across methods or where the entry says so, and explanations are printed', () => {
+  const entry = (version, layouts, extra = {}) => ({ version, commit: 'a'.repeat(40), date: '2026-01-01', sweepRuns: 3, confirmedLeaks: 0, components: { 'lr-x': { updateLayouts: [layouts, layouts, layouts], mountLayouts: [layouts, layouts, layouts] } }, ...extra });
+  const before = entry('1.0.0', 100);
+  const metrics = (after) => changes(before, after).map(({ metric }) => metric).sort();
+  assert.deepEqual(metrics(entry('1.1.0', 200)), ['mountLayouts', 'updateLayouts']);
+  assert.deepEqual(metrics(entry('1.1.0', 200, { updateMethod: 'warm' })), ['mountLayouts']);
+  const noted = entry('1.1.0', 200, { updatesNotComparable: { 'lr-x': 'not drawn.' }, explanations: { 'lr-x': 'intended.' } });
+  assert.deepEqual(metrics(noted), ['mountLayouts']);
+  assert.match(render([before, noted]), /- `lr-x`: not drawn\.[^]*\*\*Explanations\*\*\n\n- `lr-x`: intended\./);
+  assert.match(render([before, entry('1.1.0', 200, { updateMethod: 'warm' })]), /ran them once untimed/);
+});

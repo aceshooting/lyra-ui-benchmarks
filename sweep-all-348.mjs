@@ -722,6 +722,33 @@ function applyControl(el, ctrl, stepIndex) {
 let activeBurstEls = [];
 let activePlan = [];
 
+// Properties whose default differs between releases, fixed so that every release does the same work in
+// the update rounds. The mount keeps each release's own default.
+const FIXED_UPDATE_PROPS = { streamingRender: 'progressive' };
+
+function countNodes(root) {
+  let count = 0;
+  for (const el of root.querySelectorAll('*')) {
+    count += 1;
+    if (el.shadowRoot) count += countNodes(el.shadowRoot);
+  }
+  return count;
+}
+
+/** Waits until the stage kept the same number of elements, shadow trees included, for 300 ms. */
+async function settleContent(maxMs = 6000) {
+  const end = performance.now() + maxMs;
+  let last = -1;
+  let same = 0;
+  while (same < 6 && performance.now() < end) {
+    await sleep(50);
+    const count = countNodes(STAGE());
+    same = count === last ? same + 1 : 0;
+    last = count;
+  }
+  return same >= 6;
+}
+
 window.__SWEEP__ = {
   async importTag(tag) {
     const t0 = performance.now();
@@ -781,6 +808,19 @@ window.__SWEEP__ = {
       mountMs,
       planKeys: activePlan.map(p => p.attr || p.prop),
     };
+  },
+
+  /**
+   * Runs the update rounds once untimed and waits for the content. Some components load a parser or a
+   * chart library only for content that the rounds themselves set, so waiting after the mount alone
+   * would leave that work, or its absence, inside the timed rounds.
+   */
+  async warmUpdates(rounds = 20) {
+    for (const el of activeBurstEls) {
+      for (const [prop, value] of Object.entries(FIXED_UPDATE_PROPS)) if (prop in el) el[prop] = value;
+    }
+    await this.stressUpdates(rounds);
+    return settleContent();
   },
 
   async stressUpdates(rounds = 20) {
@@ -1243,8 +1283,13 @@ async function sweepOneComponent(browser, baseUrl, spec) {
     const burstListenersDelta = Math.round((mPostBurst.JSEventListeners || 0) - (mPreBurst.JSEventListeners || 0));
 
     // ------------------------------------------------------------------
-    // Phase 3: Update/Toggle Stress (20 rapid updates on burst instances)
+    // Phase 3: Update/Toggle Stress (20 rapid updates on burst instances, after one untimed pass)
     // ------------------------------------------------------------------
+    const settled = await withTimeout(
+      page.evaluate(() => window.__SWEEP__.warmUpdates(20)),
+      timeoutMs,
+      `${spec.tag}:warmUpdates`,
+    );
     const mPreStress = await getMetrics(cdp);
     const { value: stress, origins: stressOrigins } = await withTimeout(
       withOrigins(page, () => page.evaluate(() => window.__SWEEP__.stressUpdates(20))),
@@ -1353,6 +1398,8 @@ async function sweepOneComponent(browser, baseUrl, spec) {
       // Phase 3: Update/Toggle Stress (20 rapid updates)
       stress: {
         rounds: 20,
+        method: 'warm',
+        settled,
         appliedProps: stress.appliedProps,
         stressMs: round(stress.stressMs, 2),
         layoutCount: stressLayoutCount,
